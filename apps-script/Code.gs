@@ -1,6 +1,6 @@
 /** @OnlyCurrentDoc */
 /**
- * CFA Review back end. Paste this file into the Apps Script project of the CFA study sheet
+ * CFA Review back end. Paste this file into the Apps Script project of the study sheet
  * (the spreadsheet that holds the Lesson tabs).
  *
  * The app keeps a full copy of the lesson packs on the device and runs every lesson offline.

@@ -1,6 +1,6 @@
-# CFA Review
+# CFA® Review
 
-CFA Review runs pre-written CFA Level I lesson packs on a phone or a computer, with no signal needed. Each lesson is a pretest question, a teach card, five questions and a cheat sheet; reviews come back on a spaced schedule. Every answer, right or wrong, shows the stored explanation and a one-line reason for each of the three options.
+CFA Review runs pre-written lesson packs for the CFA® Program Level I exam on a phone or a computer, with no signal needed. Each lesson is a pretest question, a teach card, five questions and a cheat sheet; reviews come back on a spaced schedule. Every answer, right or wrong, shows the stored explanation and a one-line reason for each of the three options.
 
 The packs, progress and answer log live in a Google Sheet the owner keeps. The app holds a full copy on the device and syncs when it has signal. A scheduled pack builder reads the sheet each night and writes new packs; the app picks them up at its next sync.
 
@@ -54,3 +54,11 @@ cd test && python3 e2e_exam.py              # the computer and phone exam screen
 ```
 
 Fonts: Geist and Bebas Neue, SIL Open Font License 1.1 (see `fonts/README.md`).
+
+## Look
+
+One typeface (Geist), neutral greys and a single teal accent, in light and dark. The exam-style screen on computers keeps the exam's own look (Arial, grey and green); every step shown inside it, including teach cards, scores and the next-step choice, takes the same exam type and colours.
+
+## Trademark notice
+
+CFA® and Chartered Financial Analyst® are registered trademarks owned by CFA Institute. CFA Review is an independent personal study tool; CFA Institute does not endorse it or check its content. The app uses the marks in plain text only and carries no CFA Institute logo.
