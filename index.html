@@ -113,6 +113,20 @@ body.cbt .btn{min-height:40px}
 .x-where p{margin:0;font-size:15px;line-height:1.3}
 .x-clock{display:flex;align-items:center;gap:8px;min-height:44px;padding:0;border:0;background:none;color:#fff;font-size:15px;line-height:1.25;text-align:left}
 .x-clock svg{width:28px;height:28px;flex:none}
+.x-mid{display:flex;align-items:center;gap:18px}
+.x-pause{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid rgba(255,255,255,.75);border-radius:3px;background:none;color:#fff;font-weight:700;font-size:14px}
+.x-pause svg{width:12px;height:12px}
+.x-pause:hover{background:rgba(255,255,255,.12)}
+.x-veil.x-hold{background:var(--bg)}
+/* Outside the exam screen (phones, small windows) dialogs take the app's own type and colours. */
+body:not(.cbt) .x-dlg{background:var(--card);color:var(--text);font:400 16px/1.5 var(--sans);border-radius:var(--r);overflow:hidden;box-shadow:0 8px 28px rgba(0,0,0,.25)}
+body:not(.cbt) .x-dlg h2{padding:16px 18px 0;background:none;color:var(--text);font-size:18px;font-weight:600}
+body:not(.cbt) .x-dlg .in{padding:10px 18px 16px}
+body:not(.cbt) .x-dlg .acts{justify-content:flex-end}
+body:not(.cbt) .x-btn{height:44px;border-radius:var(--r);background:var(--accent);color:var(--on-accent);font-weight:600;font-size:15px}
+body:not(.cbt) .x-dlg .acts .x-btn+.x-btn{background:var(--card);color:var(--text);box-shadow:inset 0 0 0 1px var(--edge)}
+.pflag.ppause{font-size:12px;letter-spacing:-1px}
+body.cbt .x-veil.x-hold{background:#DFE6E9}
 .x-alert{position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:10px;padding:8px 12px;background:#FFF4D6;color:#333;border:1px solid #C9A227;box-shadow:0 2px 8px rgba(0,0,0,.2);font-size:14px;white-space:nowrap}
 .x-alert button{border:0;background:none;font-size:18px;line-height:1;color:#333;padding:0 2px}
 .x-right{display:flex;justify-content:flex-end;align-items:center;gap:24px}
@@ -247,7 +261,7 @@ body.cbt .btn{min-height:40px}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.4.1';
+var VERSION = '1.5.0';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -1124,6 +1138,7 @@ function xSide() {
   return '';
 }
 function xModal() {
+  if (S.sess && S.sess.paused) return '<div class="x-veil x-hold"><div class="x-dlg" role="dialog" aria-modal="true"><h2>Timer paused</h2><div class="in"><p>The clock is stopped at <b>' + hms(S.sess.used) + '</b> elapsed. The question stays hidden until you resume, so the time you see stays honest.</p></div><div class="acts"><button class="x-btn" data-a="xpause">Resume</button></div></div></div>';
   if (X.modal === 'finishSec') return '<div class="x-veil"><div class="x-dlg" role="dialog" aria-modal="true"><h2>Finish Section</h2><div class="in"><p>Finish this section? You can\'t change answers afterwards. Every question then shows its explanation.</p>'
     + (function () { var s = S.sess, left = 0; s.steps.forEach(function (st, i) { if (st.d && !s.tent[i]) left++; }); return left ? '<p><b>' + left + ' question' + (left > 1 ? 's are' : ' is') + ' not answered.</b></p>' : ''; })()
     + '</div><div class="acts"><button class="x-btn" data-a="xfinishsec">Finish</button><button class="x-btn" data-a="xmodalno">Cancel</button></div></div></div>';
@@ -1136,6 +1151,7 @@ function xModal() {
     + '<li><b>Flag:</b> the flag button marks a question; it shows on its number.</li>'
     + '<li><b>Section Review:</b> the grid icon lists every question; filter by unattempted, attempted or flagged; the padlock keeps it open.</li>'
     + '<li><b>Clock:</b> click it to switch between time remaining at exam pace (90 seconds a question) and time elapsed. Alerts come at 30, 15 and 5 minutes. Nothing locks when time runs out.</li>'
+    + '<li><b>Pause:</b> stops the clock and hides the question until you resume. The real exam has no pause; this is for study breaks.</li>'
     + '<li><b>Zoom:</b> Ctrl and + or -, as on exam day.</li>'
     + '<li><b>Finish Test:</b> ends the section or the session, after a check.</li>'
     + '</ul><p class="x-note">On exam day the clock counts the whole section, and nothing is explained until your results.</p></div><div class="acts"><button class="x-btn" data-a="xmodalno">Close</button></div></div></div>';
@@ -1155,7 +1171,8 @@ function viewExam() {
   var nextOk = st.t !== 'next' && (pre ? !!s.tent[s.i] : secOpen() ? !!(s.steps[s.i + 1] && s.steps[s.i + 1].d) : !(st.t === 'q' && !answerOf(st) && !(st.d && s.secDone)));
   var h = ['<div class="x-shell' + (scheme ? ' sch-' + scheme : '') + '">'];
   h.push('<header class="x-top"><div class="x-where"><p><b>Question:</b> ' + (qn || '&ndash;') + '</p><p><b>Section:</b> ' + esc(section) + '</p></div>'
-    + '<button class="x-clock" data-a="xclock" title="Switch between time remaining and time elapsed">' + ICON.clock + '<span><span id="xclockLbl">' + (remain ? 'Section Time Remaining:' : 'Time Elapsed:') + '</span><br><span id="xclock">' + hms(remain ? left : s.used) + '</span></span></button>'
+    + '<div class="x-mid"><button class="x-clock" data-a="xclock" title="Switch between time remaining and time elapsed">' + ICON.clock + '<span><span id="xclockLbl">' + (remain ? 'Section Time Remaining:' : 'Time Elapsed:') + '</span><br><span id="xclock">' + hms(remain ? left : s.used) + '</span></span></button>'
+    + '<button class="x-pause" data-a="xpause" title="Pause the timer"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" fill="currentColor"/><rect x="9.5" y="2" width="3.5" height="12" fill="currentColor"/></svg>Pause</button></div>'
     + '<div class="x-right"><div class="x-prog"><div class="x-bar"><i style="width:' + pct + '%"></i></div><span>Progress ' + pct + '% &middot; <span id="xel">' + hms(s.used) + '</span> elapsed</span></div><button class="x-finish" data-a="xfinish">Finish Test</button></div>'
     + (X.alert ? '<div class="x-alert" role="alert">' + esc(X.alert) + '<button data-a="xalertno" aria-label="Dismiss alert">&times;</button></div>' : '')
     + '</header>');
@@ -1182,6 +1199,7 @@ function xClick(a, t) {
   else if (a === 'xfinishrun') { X.modal = ''; X.panel = ''; s.i = s.max; stop(); }
   else if (a === 'xmodalno') { X.modal = ''; render(); }
   else if (a === 'xhelp') { X.modal = 'help'; render(); }
+  else if (a === 'xpause') { var ps = S.sess; if (ps) { ps.paused = !ps.paused; lastTick = Date.now(); persist(); render(); } }
   else if (a === 'xclock') { X.clock = X.clock === 'remain' ? 'elapsed' : 'remain'; render(); }
   else if (a === 'xalertno') { X.alert = ''; render(); }
   else if (a === 'xpanel') { var p = t.getAttribute('data-p'); X.panel = X.panel === p ? '' : p; X.tryScheme = null; if (X.panel !== 'review') X.locked = false; render(); }
@@ -1237,6 +1255,7 @@ setInterval(function () {
   var now = Date.now(), d = Math.min(5, (now - lastTick) / 1000); lastTick = now;
   var s = S.sess; if (!s || !s.x || document.visibilityState !== 'visible') return;
   if (s.mode === 'exam' && s.secDone) return; // the clock stops at the results
+  if (s.paused) return; // stopped from the Pause button
   s.used += d;
   var left = s.budget - s.used, c = document.getElementById('xclock'), e = document.getElementById('xel');
   if (c) c.textContent = hms(X.clock === 'remain' ? left : s.used);
@@ -1260,6 +1279,7 @@ function pBar() {
   var left = s.budget - s.used, remain = X.clock === 'remain';
   return '<div class="pbar"><button class="pq" data-a="xpanel" data-p="review" aria-label="Question list">' + (qn ? 'Q ' + qn + ' / ' + qs.length : qs.length + ' Qs') + ' &#9662;</button>'
     + '<button class="pclock' + (remain && left <= 0 ? ' late' : '') + '" data-a="xclock" title="Switch between time left and time elapsed"><span id="xclockLbl">' + (remain ? 'left' : 'elapsed') + '</span><b id="xclock">' + hms(remain ? left : s.used) + '</b></button>'
+    + '<button class="pflag ppause" data-a="xpause" aria-label="Pause the timer">&#10074;&#10074;</button>'
     + (st.t === 'q' ? '<button class="pflag' + (s.flags[s.i] ? ' on' : '') + '" data-a="xflag" aria-label="Mark this question" aria-pressed="' + !!s.flags[s.i] + '">&#9873;</button>' : '')
     + '<div class="pprog"><i style="width:' + pct + '%"></i></div></div>';
 }
@@ -1380,6 +1400,7 @@ document.addEventListener('click', function (ev) {
 });
 document.addEventListener('input', function (ev) { if (ev.target.id === 'cheatQ') { S.cheatQ = ev.target.value; render(); } });
 document.addEventListener('keydown', function (ev) {
+  if (S.sess && S.sess.paused) return; // nothing moves under the pause cover
   if (S.sess && S.sess.x && S.sess.ui === 'desk') { // the exam's own keys only: arrows move the selection where answers can still change; Esc closes a panel
     if (ev.key === 'Escape') { X.modal = ''; if (!X.locked) X.panel = ''; dropHlButton(); render(); return; }
     if (/INPUT|TEXTAREA/.test((ev.target || {}).tagName || '') || X.modal) return;
