@@ -124,7 +124,7 @@ body.cbt{background:#DFE6E9;overflow:hidden}
 .x-n[disabled]{opacity:.45;cursor:default}
 .x-panel{flex:1;min-width:0;overflow-y:auto;border:1px solid #9A9A9A;border-radius:4px;padding:18px 20px 24px;display:flex;flex-direction:column;gap:14px}
 .x-stem{padding:10px 12px;background:#F3F4F6;font-size:15px;line-height:1.55;white-space:pre-wrap;user-select:text;-webkit-user-select:text;cursor:text}
-.x-stem mark{background:#FFFF00;color:inherit;cursor:pointer}
+.hlz{user-select:text;-webkit-user-select:text}.hlz mark{background:#FFFF00;color:inherit;cursor:pointer}
 .x-note{font-size:13px;color:#555}
 .x-opts{display:flex;flex-direction:column;gap:14px}
 .x-opt{display:flex;gap:16px;align-items:flex-start}
@@ -236,7 +236,7 @@ body.cbt{background:#DFE6E9;overflow:hidden}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.2.0';
+var VERSION = '1.2.1';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -738,12 +738,12 @@ function viewQuestion(st) {
     if (a) { if (L === r[7]) cls += ' right'; if (L === a.picked) cls += ' picked'; why = r[10 + i]; }
     var tag = a ? (L === r[7] ? '<span class="tagl">Answer</span>' : '') + (L === a.picked && L !== r[7] ? '<span class="tagl">Your pick</span>' : '') + (L === a.picked && L === r[7] ? '<span class="tagl">Your pick</span>' : '') : '';
     h.push('<button class="' + cls + '" data-a="pick" data-l="' + L + '"' + (a ? ' disabled' : '') + '><span class="l">' + L + '</span><span class="t">' + esc(r[4 + i]) + tag
-      + (why ? '<span class="why">' + esc(why) + '</span>' : '') + '</span></button>');
+      + (why ? '<span class="why">' + inline(why) + '</span>' : '') + '</span></button>');
   });
   h.push('</div>');
   if (a) {
     h.push('<p class="verdict ' + (a.ok ? 'ok' : 'no') + '">' + (a.ok ? 'Correct.' : 'Not that one. The answer is ' + esc(r[7]) + '.') + '</p>');
-    h.push('<p class="explain">' + esc(r[8] || 'No explanation is stored for this question yet. Flag it so the builder adds one.') + '</p>');
+    h.push('<p class="explain">' + inline(r[8] || 'No explanation is stored for this question yet. Flag it so the builder adds one.') + '</p>');
     h.push('<button class="btn primary wide" data-a="advance">Next</button>');
     if (S.flagOpen) h.push('<div><label for="flagText">What is wrong with this question?</label><textarea id="flagText" placeholder="Vague, not taught, wording is off…"></textarea><div class="actions"><button class="btn" data-a="flagsave">Flag it</button><button class="tbtn muted" data-a="flagcancel">Cancel</button></div></div>');
   }
@@ -876,7 +876,7 @@ function render() {
   var root = document.getElementById('app'), h = [];
   if (S.ready && S.sess && S.sess.x && S.sess.ui === 'desk') {
     document.body.classList.add('cbt'); root.className = '';
-    var ex = viewExam(); if (S.sess) { root.innerHTML = ex; return; }
+    var ex = viewExam(); if (S.sess) { root.innerHTML = ex; paintHl(); return; }
   }
   document.body.classList.remove('cbt'); root.className = 'app'; dropHlButton();
   var inSess = !!S.sess;
@@ -980,10 +980,26 @@ function xFinish() {
   if (st.t === 'next') { choose('done'); return; }
   X.modal = 'finishRun'; render();
 }
-function hlText(text, list) {
-  var out = '', at = 0;
-  (list || []).forEach(function (rg, k) { out += esc(text.slice(at, rg[0])) + '<mark data-r="' + k + '">' + esc(text.slice(rg[0], rg[1])) + '</mark>'; at = rg[1]; });
-  return out + esc(text.slice(at));
+/** Paints the saved highlights into every highlightable block on screen, by character position in its text. */
+function paintHl() {
+  if (!S.sess || !S.sess.hl) return;
+  Array.prototype.forEach.call(document.querySelectorAll('.hlz'), function (box) {
+    var list = S.sess.hl[box.getAttribute('data-k')]; if (!list || !list.length) return;
+    var w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), nodes = [], n, pos = 0;
+    while ((n = w.nextNode())) { nodes.push({ n: n, a: pos }); pos += n.nodeValue.length; }
+    nodes.forEach(function (o) {
+      var t = o.n.nodeValue, b = o.a + t.length, cuts = [];
+      list.forEach(function (rg, k) { var x = Math.max(rg[0], o.a), y = Math.min(rg[1], b); if (x < y) cuts.push([x - o.a, y - o.a, k]); });
+      if (!cuts.length) return;
+      var f = document.createDocumentFragment(), at = 0;
+      cuts.forEach(function (c) {
+        if (c[0] > at) f.appendChild(document.createTextNode(t.slice(at, c[0])));
+        var m = document.createElement('mark'); m.setAttribute('data-r', c[2]); m.textContent = t.slice(c[0], c[1]); f.appendChild(m); at = c[1];
+      });
+      if (at < t.length) f.appendChild(document.createTextNode(t.slice(at)));
+      o.n.parentNode.replaceChild(f, o.n);
+    });
+  });
 }
 function addHighlight(i, a, b) {
   var list = (S.sess.hl[i] || []).concat([[a, b]]).sort(function (x, y) { return x[0] - y[0]; }), out = [];
@@ -1024,7 +1040,7 @@ function xQuestion(st) {
   var picked = a ? a.picked : s.tent[i] || '', strikes = s.strikes[i] || {}, seen = (s.why || {})[i] || {}, h = [];
   if (st.kind === 'pretest' && !a) h.push('<p class="x-note">Pretest: a guess is fine. The lesson comes right after.</p>');
   if (st.kind === 'review' && !st.d) h.push('<p class="x-note">Review of ' + esc(st.pack.id) + '</p>');
-  h.push('<div class="x-stem" data-i="' + i + '">' + hlText(r[3], s.hl[i]) + '</div><div class="x-opts" role="radiogroup">');
+  h.push('<div class="x-stem hlz" data-k="' + i + '">' + esc(r[3]) + '</div><div class="x-opts" role="radiogroup">');
   LETTERS.forEach(function (L, k) {
     var cls = 'x-box', tag = '';
     if (picked === L) cls += ' sel';
@@ -1035,14 +1051,14 @@ function xQuestion(st) {
     }
     var open1 = show && (L === picked || L === r[7] || seen[L]);
     h.push('<div class="x-opt' + (strikes[L] && !show ? ' struck' : '') + '"><span class="x-l">' + L + '</span><button class="' + cls + (show ? ' rev' : '') + '" role="radio" aria-checked="' + (picked === L) + '" data-a="' + (show ? 'xwhy' : 'pick') + '" data-l="' + L + '"' + (show ? ' aria-expanded="' + !!open1 + '"' : '') + '>'
-      + '<span class="x-t">' + esc(r[4 + k]) + '</span>' + (tag ? '<span class="x-tag">' + tag + '</span>' : '') + (open1 && r[10 + k] ? '<span class="x-why">' + esc(r[10 + k]) + '</span>' : show && r[10 + k] ? '<span class="x-why more">Click to see why</span>' : '') + '</button></div>');
+      + '<span class="x-t">' + esc(r[4 + k]) + '</span>' + (tag ? '<span class="x-tag">' + tag + '</span>' : '') + (open1 && r[10 + k] ? '<span class="x-why">' + inline(r[10 + k]) + '</span>' : show && r[10 + k] ? '<span class="x-why more">Click to see why</span>' : '') + '</button></div>');
   });
   h.push('</div>');
   if (show) h.push('<p class="x-note">Click any option to read why it is right or wrong.</p>');
   if (show) {
     if (!picked) h.push('<p class="x-verdict no">Not answered. The answer is ' + esc(r[7]) + '.</p>');
     else h.push('<p class="x-verdict ' + (picked === r[7] ? 'ok">Correct.' : 'no">Not that one. The answer is ' + esc(r[7]) + '.') + '</p>');
-    h.push('<p class="x-explain">' + esc(r[8] || 'No explanation is stored for this question yet. Report it so the builder adds one.') + '</p>');
+    h.push('<p class="x-explain">' + inline(r[8] || 'No explanation is stored for this question yet. Report it so the builder adds one.') + '</p>');
     if (S.flagOpen) h.push('<div><label for="flagText">What is wrong with this question?</label><textarea id="flagText" placeholder="Vague, not taught, wording is off…"></textarea><div class="actions"><button class="btn" data-a="flagsave">Send to the builder</button><button class="tbtn muted" data-a="flagcancel">Cancel</button></div></div>');
     else h.push('<button class="x-link" data-a="flag">Report a problem with this question</button>');
   }
@@ -1057,8 +1073,8 @@ function xResult() {
 }
 function xContent(st) {
   if (st.t === 'q') return xQuestion(st);
-  if (st.t === 'teach') { var r = st.pack.rows[0]; return '<div class="card md">' + md(r ? r[3] : 'No teach card stored.') + '</div>' + (r && r[9] ? '<p class="x-note">Source: ' + esc(r[9]) + '</p>' : ''); }
-  if (st.t === 'close') return viewClose(st).replace(/<button class="btn primary wide" data-a="advance">Continue<\/button>/, '');
+  if (st.t === 'teach') { var r = st.pack.rows[0]; return '<div class="card md hlz" data-k="' + S.sess.i + ':c">' + md(r ? r[3] : 'No teach card stored.') + '</div>' + (r && r[9] ? '<p class="x-note">Source: ' + esc(r[9]) + '</p>' : ''); }
+  if (st.t === 'close') return viewClose(st).replace(/<button class="btn primary wide" data-a="advance">Continue<\/button>/, '').replace('<div class="card">', '<div class="card hlz" data-k="' + S.sess.i + ':s">');
   if (st.t === 'xresult') return xResult();
   if (st.t === 'info') return '<p>' + esc(st.text) + '</p>';
   return viewNext();
@@ -1093,7 +1109,7 @@ function xModal() {
   if (X.modal === 'help') return '<div class="x-veil" data-a="xmodalno"><div class="x-dlg" role="dialog" aria-modal="true" data-a="xnoop"><h2>How this screen works</h2><div class="in"><ul>'
     + '<li><b>Answer:</b> click an option. In exam practice and reviews you can change it, or click it again to clear it, until you finish the section; the Up and Down arrow keys also move the selection.</li>'
     + '<li><b>Strike out:</b> right-click an option; right-click again to undo.</li>'
-    + '<li><b>Highlight:</b> drag over question text, then click the highlighter button. Click highlighted text and the button again to remove it. Options can\'t be highlighted.</li>'
+    + '<li><b>Highlight:</b> drag over question, teach card or cheat sheet text, then click the highlighter button. Click highlighted text and the button again to remove it. Options can\'t be highlighted.</li>'
     + '<li><b>Flag:</b> the flag button marks a question; it shows on its number.</li>'
     + '<li><b>Section Review:</b> the grid icon lists every question; filter by unattempted, attempted or flagged; the padlock keeps it open.</li>'
     + '<li><b>Clock:</b> click it to switch between time remaining at exam pace (90 seconds a question) and time elapsed. Alerts come at 30, 15 and 5 minutes. Nothing locks when time runs out.</li>'
@@ -1160,8 +1176,8 @@ function xClick(a, t) {
   else if (a === 'xhl') {
     var hl = X.hl, i = s.i; dropHlButton(); X.hl = null;
     if (!hl) return;
-    if (hl.add) addHighlight(i, hl.add[0], hl.add[1]);
-    else if (hl.remove != null && s.hl[i]) s.hl[i].splice(hl.remove, 1);
+    if (hl.add) addHighlight(hl.key, hl.add[0], hl.add[1]);
+    else if (hl.remove != null && s.hl[hl.key]) s.hl[hl.key].splice(hl.remove, 1);
     try { window.getSelection().removeAllRanges(); } catch (e) {}
     persist(); render();
   }
@@ -1181,15 +1197,17 @@ document.addEventListener('mouseup', function (ev) {
   if (!S.sess || !S.sess.x || ev.button !== 0) return;
   if (ev.target.closest && ev.target.closest('.x-hlbtn')) return;
   dropHlButton(); X.hl = null;
-  var box = document.querySelector('.x-stem'); if (!box) return;
-  var sel = window.getSelection();
-  if (sel && !sel.isCollapsed && sel.rangeCount && box.contains(sel.anchorNode) && box.contains(sel.focusNode)) {
-    var rg = sel.getRangeAt(0), a = textOffset(box, rg.startContainer, rg.startOffset), b = textOffset(box, rg.endContainer, rg.endOffset);
-    if (b > a) showHlButton(ev.clientX, ev.clientY, { add: [a, b] });
+  var sel = window.getSelection(), el = function (nd) { return nd && (nd.nodeType === 1 ? nd : nd.parentElement); };
+  if (sel && !sel.isCollapsed && sel.rangeCount) {
+    var box = el(sel.anchorNode) && el(sel.anchorNode).closest('.hlz');
+    if (box && box.contains(sel.focusNode)) {
+      var rg = sel.getRangeAt(0), a = textOffset(box, rg.startContainer, rg.startOffset), b = textOffset(box, rg.endContainer, rg.endOffset);
+      if (b > a) showHlButton(ev.clientX, ev.clientY, { key: box.getAttribute('data-k'), add: [a, b] });
+    }
     return;
   }
-  var mk = ev.target.closest && ev.target.closest('.x-stem mark');
-  if (mk) showHlButton(ev.clientX, ev.clientY, { remove: Number(mk.getAttribute('data-r')) });
+  var mk = ev.target.closest && ev.target.closest('.hlz mark');
+  if (mk) showHlButton(ev.clientX, ev.clientY, { key: mk.closest('.hlz').getAttribute('data-k'), remove: Number(mk.getAttribute('data-r')) });
 });
 var lastTick = Date.now();
 setInterval(function () {
@@ -1241,7 +1259,7 @@ function pQuestion(st) {
       tag = (L === r[7] ? '<span class="tagl">Answer</span>' : '') + (L === picked ? '<span class="tagl">Your pick</span>' : '');
     }
     h.push('<div class="popt' + (strikes[L] && !show ? ' struck' : '') + '"><button class="' + cls + '" data-a="' + (show ? 'xwhy' : 'pick') + '" data-l="' + L + '"><span class="l">' + L + '</span><span class="t">' + esc(r[4 + k]) + tag
-      + (why ? '<span class="why">' + esc(why) + '</span>' : '') + '</span></button>'
+      + (why ? '<span class="why">' + inline(why) + '</span>' : '') + '</span></button>'
       + (show ? '' : '<button class="pstrike" data-a="xstrike" data-l="' + L + '" aria-pressed="' + !!strikes[L] + '" aria-label="Strike out ' + L + '">' + L + '</button>') + '</div>');
   });
   h.push('</div>');
@@ -1249,7 +1267,7 @@ function pQuestion(st) {
   if (show) {
     if (!picked) h.push('<p class="verdict no">Not answered. The answer is ' + esc(r[7]) + '.</p>');
     else h.push('<p class="verdict ' + (picked === r[7] ? 'ok">Correct.' : 'no">Not that one. The answer is ' + esc(r[7]) + '.') + '</p>');
-    h.push('<p class="explain">' + esc(r[8] || 'No explanation is stored for this question yet. Flag it so the builder adds one.') + '</p>');
+    h.push('<p class="explain">' + inline(r[8] || 'No explanation is stored for this question yet. Flag it so the builder adds one.') + '</p>');
   }
   var back = '<button class="btn" data-a="xback"' + (canGo(i - 1) ? '' : ' disabled') + '>&#8249; Back</button>';
   if (open) {
@@ -1370,7 +1388,7 @@ function startDemo() {
   var teach = 'Sample 4.1.1: the tea service sequence\n\n- Four steps, in order: warm the pot; measure the leaves; steep; pour.\n- Steeping time depends on the leaf: green 2 minutes, black 4 minutes.\n- A cup is poured only after steeping ends.\n- This is invented sample content for trying the app.';
   S.packs = [
     q('4.1.1', 0, 'teach', teach, 'final', '', '', '', '', null),
-    q('4.1.1', 1, 'lesson', 'Which step comes first?', 'Steep', 'Warm the pot', 'Pour', 'B', 'The sequence starts by warming the pot.', ['Not this: steeping is the third step.', 'Correct: warming the pot opens the sequence.', 'Not this: pouring is the last step.']),
+    q('4.1.1', 1, 'lesson', 'Which step comes first?', 'Steep', 'Warm the pot', 'Pour', 'B', '**Concept:** The sequence starts by warming the pot.', ['Not this: steeping is the third step.', 'Correct: warming the pot opens the sequence.', 'Not this: pouring is the last step.']),
     q('4.1.1', 2, 'lesson', 'Black tea steeps for:', '2 minutes', '3 minutes', '4 minutes', 'C', 'Black tea steeps 4 minutes; green tea steeps 2.', ['Not this: 2 minutes is the green tea time.', 'Not this: 3 minutes is not a listed time.', 'Correct: black tea takes 4 minutes.']),
     q('4.1.1', 3, 'lesson', 'Green tea steeps for:', '2 minutes', '4 minutes', '6 minutes', 'A', 'Green tea steeps 2 minutes.', ['Correct: green tea takes 2 minutes.', 'Not this: 4 minutes is the black tea time.', 'Not this: 6 minutes is not a listed time.']),
     q('4.1.1', 4, 'lesson', 'Which step comes right after measuring the leaves?', 'Steep', 'Pour', 'Warm the pot', 'A', 'Measuring is followed by steeping.', ['Correct: steeping follows measuring.', 'Not this: pouring comes after steeping.', 'Not this: warming the pot comes before measuring.']),
