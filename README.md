@@ -9,6 +9,9 @@ The packs, progress and answer log live in a Google Sheet the owner keeps. The a
 - **Today** starts a session: due reviews (up to three), then the next pack in the main lane. Lane B is a side lane reached by Switch lane. A banner appears when a module's quiz is ready in the CFA Institute Practice tool.
 - **Session**: answer with a tap (or A, B, C on a keyboard). After each answer the app shows the verdict, the explanation, and why each option is right or wrong. Stop for now saves at once; Start picks up at the same question. Flag this question sends a note to the builder.
 - **Cheat sheets**: every pack's cheat-sheet rows, searchable.
+- **Exam practice**: questions drawn at random from packs already done, at exam pace (90 seconds a question), with nothing explained until Finish. Results stay on the device and do not change reviews. A reviews-only run is held back the same way, then logged when the section is finished.
+- **On a computer**, a session runs on a screen laid out like the computer-based exam: question and section, a section clock (click it for time elapsed) with alerts at 30, 15 and 5 minutes, progress, Finish Test, a numbered navigator, a flag button, Section Review with filters, colour schemes, strike-out by right-click, and highlighting by dragging over the question text. Only the exam's own keys are used: Ctrl and + or - to zoom, and the arrow keys to move a selection. Settings can turn this screen off.
+- **On a phone**, the same tools sit in a slim bar (question count, clock, flag), a strike button beside each option, and the question list as a bottom sheet.
 - **Progress**: module quizzes cleared and bank questions cleared first, then lesson figures. Enter a Practice tool score here; 70% or higher clears the module.
 
 ## Set up
@@ -47,6 +50,7 @@ The repository holds code and invented sample data only. Lesson content, progres
 ```
 node test/backend.test.js            # the sheet script against in-memory stand-ins for Google's services
 node test/server.js & python3 test/e2e.py   # the app in Chrome against that script (needs Playwright and Chrome)
+cd test && python3 e2e_exam.py              # the computer and phone exam screens on the sample data (server running)
 ```
 
 Fonts: Geist and Bebas Neue, SIL Open Font License 1.1 (see `fonts/README.md`).

@@ -137,7 +137,8 @@ with sync_playwright() as p:
     # Desktop + dark
     pg2 = b.new_context(viewport={'width': 1280, 'height': 900}, color_scheme='dark').new_page()
     pg2.goto(BASE + '?demo')
-    pg2.click('text=Start'); pg2.click('.opt[data-l=A]')
+    pg2.click('text=Start'); pg2.click('[data-a=pick][data-l=A]')
+    check(pg2.is_visible('.x-shell') and pg2.is_visible('.x-verdict'), 'computer session uses the exam-style screen')
     pg2.screenshot(path='shots/09-demo-dark.png', full_page=True)
     check(not errs, 'no page errors: %s' % errs)
     b.close()

@@ -94,6 +94,135 @@ textarea{min-height:80px;padding:10px 12px;resize:vertical}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:90%;padding:12px 16px;background:var(--text);color:var(--bg);font-weight:500;text-align:center;z-index:30}
 @media (min-width:900px){.app{max-width:860px}main{padding:20px 32px 48px}}
 @media (min-width:900px) and (pointer:fine){.btn,.tbtn,.sync{min-height:42px}.opt{min-height:48px}}
+/* Exam-style screen (computers). Laid out like the computer-based exam so that the exam itself feels familiar. Fixed colours, as on exam day. */
+body.cbt{background:#DFE6E9;overflow:hidden}
+.x-shell{position:fixed;top:0;bottom:0;left:50%;transform:translateX(-50%);width:min(1280px,100vw);display:flex;flex-direction:column;background:#fff;color:#222;font:400 15px/1.45 Arial,Helvetica,sans-serif}
+.x-shell button{font-family:inherit}
+.x-top{flex:none;position:relative;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px;min-height:56px;padding:4px 12px;background:#4D4D4D;color:#fff}
+.x-where p{margin:0;font-size:15px;line-height:1.3}
+.x-clock{display:flex;align-items:center;gap:8px;min-height:44px;padding:0;border:0;background:none;color:#fff;font-size:15px;line-height:1.25;text-align:left}
+.x-clock svg{width:28px;height:28px;flex:none}
+.x-alert{position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:10px;padding:8px 12px;background:#FFF4D6;color:#333;border:1px solid #C9A227;box-shadow:0 2px 8px rgba(0,0,0,.2);font-size:14px;white-space:nowrap}
+.x-alert button{border:0;background:none;font-size:18px;line-height:1;color:#333;padding:0 2px}
+.x-right{display:flex;justify-content:flex-end;align-items:center;gap:24px}
+.x-prog{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px}
+.x-bar{width:120px;height:12px;border-radius:6px;background:#E8EAEC;overflow:hidden}
+.x-bar i{display:block;height:100%;background:#8DC63F}
+.x-finish{min-width:160px;height:40px;padding:0 16px;border:0;border-radius:3px;background:#FFF4D6;color:#333;font-weight:700;font-size:16px}
+.x-strip{flex:none;display:flex;justify-content:space-between;padding:1px 12px;background:#8DC63F;color:#fff;font-size:15px}
+.x-strip b{font-weight:700}
+.x-body{flex:1;min-height:0;display:flex;gap:14px;padding:8px 4px 6px 16px}
+.x-nav{flex:none;width:124px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:0 14px 6px 0}
+.x-n{position:relative;flex:none;height:24px;padding:0 4px;border:0;border-radius:2px;background:#8DC63F;color:#fff;font-size:12px;text-align:center}
+.x-n.cur::after{content:'';position:absolute;top:0;right:-10px;border-style:solid;border-width:12px 0 12px 10px;border-color:transparent transparent transparent #8DC63F}
+.x-n.att{background:#4D4D4D}
+.x-n.att::before{content:'';position:absolute;top:0;left:0;border-style:solid;border-width:10px 10px 0 0;border-color:#C8CDD0 transparent transparent transparent}
+.x-n.cur.att::after{border-left-color:#4D4D4D}
+.x-n.ok{background:#2E7D32}.x-n.cur.ok::after{border-left-color:#2E7D32}
+.x-n.no{background:#B3261E}.x-n.cur.no::after{border-left-color:#B3261E}
+.x-n svg{width:11px;height:11px;margin-left:4px;vertical-align:-1px}
+.x-n[disabled]{opacity:.45;cursor:default}
+.x-panel{flex:1;min-width:0;overflow-y:auto;border:1px solid #9A9A9A;border-radius:4px;padding:18px 20px 24px;display:flex;flex-direction:column;gap:14px}
+.x-stem{padding:10px 12px;background:#F3F4F6;font-size:15px;line-height:1.55;white-space:pre-wrap;user-select:text;-webkit-user-select:text;cursor:text}
+.x-stem mark{background:#FFFF00;color:inherit;cursor:pointer}
+.x-note{font-size:13px;color:#555}
+.x-opts{display:flex;flex-direction:column;gap:14px}
+.x-opt{display:flex;gap:16px;align-items:flex-start}
+.x-l{flex:none;width:14px;padding-top:13px;font-size:15px;color:#333}
+.x-box{flex:1;min-width:0;min-height:50px;padding:12px;border:3px solid #444;border-radius:2px;background:#fff;color:inherit;font-size:15px;line-height:1.45;text-align:left}
+.x-box:not([disabled]):hover{background:#FFF7DA}
+.x-box.sel{border-color:#C68A00;background:#FFF7DA}
+.x-box[disabled]{cursor:default}
+.x-opt.struck .x-l,.x-opt.struck .x-t{text-decoration:line-through;color:#666}
+.x-box.right{border-color:#2E7D32}.x-box.wrong{border-color:#B3261E}
+.x-tag{margin-left:8px;font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.02em}
+.x-box.right .x-tag{color:#2E7D32}.x-box.wrong .x-tag{color:#B3261E}
+.x-why{display:block;margin-top:6px;font-size:13px;color:#555}
+.x-verdict{font-weight:700;font-size:16px}.x-verdict.ok{color:#2E7D32}.x-verdict.no{color:#B3261E}
+.x-explain{padding:10px 12px;border-left:4px solid #8DC63F;background:#F7F9F4;white-space:pre-wrap}
+.x-panel .card,.x-panel .banner{color:#222}
+.x-big{font-size:34px;font-weight:700;line-height:1.1}
+.x-link{align-self:flex-start;min-height:36px;padding:0;border:0;background:none;color:#555;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.x-foot{flex:none;display:flex;justify-content:space-between;align-items:center;min-height:56px;padding:4px 8px;background:#4D4D4D;border-top:4px solid #8DC63F}
+.x-tools,.x-moves{display:flex;align-items:center;gap:8px}
+.x-ico{width:40px;height:40px;padding:4px;border:0;background:none;color:#E6E6E6}
+.x-ico svg{width:32px;height:32px;display:block}
+.x-ico[disabled]{opacity:.35;cursor:default}
+.x-btn{display:inline-flex;align-items:center;gap:6px;height:40px;min-width:82px;padding:0 14px;border:0;border-radius:3px;background:#8DC63F;color:#fff;font-weight:700;font-size:16px}
+.x-btn[disabled]{background:#6E8A47;color:#C9D6B8;cursor:default}
+.x-btn.flag{min-width:44px;padding:0 10px}.x-btn.flag svg{width:20px;height:20px}
+.x-btn.flag.on{background:#fff;color:#5E8F1F;box-shadow:inset 0 0 0 2px #8DC63F}
+.x-side{position:fixed;top:0;bottom:0;left:max(0px,calc(50vw - 640px));z-index:20;width:372px;display:flex;flex-direction:column;background:#fff;box-shadow:4px 0 14px rgba(0,0,0,.28);font:400 15px/1.4 Arial,Helvetica,sans-serif;color:#222}
+.x-sidehead{display:flex;align-items:center;gap:6px;min-height:56px;padding:0 10px 0 16px;background:#4D4D4D;color:#fff;font-size:16px}
+.x-sidehead span{flex:1}
+.x-sidehead button{width:34px;height:34px;border:0;border-radius:50%;background:none;color:#fff;font-size:18px}
+.x-sidehead button.on{background:#8DC63F}
+.x-filter{padding:12px 16px;background:#D0D9DE;display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center}
+.x-filter b{grid-column:1/-1;font-size:16px}
+.x-check{display:flex;align-items:center;gap:10px;min-height:28px;padding:0;border:0;background:none;font-weight:700;color:#444;font-size:14px;text-align:left}
+.x-check i{width:18px;height:18px;border:2px solid #444;border-radius:3px;background:#fff;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-size:13px}
+.x-clear{grid-column:2;grid-row:2/5;align-self:center;height:40px;padding:0 14px;border:0;border-radius:3px;background:#8DC63F;color:#fff;font-weight:700}
+.x-clear[disabled]{opacity:.5}
+.x-grid{flex:1;overflow-y:auto;padding:12px 12px;display:grid;grid-template-columns:repeat(4,1fr);gap:8px 14px;align-content:start}
+.x-prefs{flex:1;overflow-y:auto;padding:14px;background:#D0D9DE;display:grid;grid-template-columns:1fr 1fr;gap:10px;align-content:start}
+.x-sch{min-height:84px;padding:8px;border:6px solid #fff;font-size:13px;line-height:1.3}
+.x-sch.on{border-color:#000}
+.x-sch.wide{grid-column:1/-1}
+.x-sidefoot{display:flex;justify-content:center;gap:12px;padding:14px;background:#F2F4F5}
+.x-veil{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center}
+.x-dlg{width:min(520px,92vw);background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.35);font:400 15px/1.5 Arial,Helvetica,sans-serif;color:#222}
+.x-dlg h2{margin:0;padding:10px 14px;background:#4D4D4D;color:#fff;font-size:16px;font-weight:700}
+.x-dlg .in{padding:16px 18px;display:flex;flex-direction:column;gap:10px}
+.x-dlg ul{margin:0;padding-left:20px}.x-dlg li{margin:3px 0}
+.x-dlg .acts{display:flex;justify-content:center;gap:12px;padding:0 18px 18px}
+.x-hlbtn{position:fixed;z-index:40;width:42px;height:42px;padding:7px;border:0;border-radius:3px;background:#8DC63F;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.3)}
+.x-hlbtn svg{width:28px;height:28px;display:block}
+.x-toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:45;padding:10px 16px;background:#222;color:#fff;font:600 14px Arial,sans-serif}
+/* Colour schemes from the gear button; they change the question area, as on exam day. */
+.sch-cream .x-panel{background:#FBF6D0;color:#000}
+.sch-blue .x-panel{background:#fff;color:#1A1AA6}
+.sch-yellow .x-panel{background:#FFFF00;color:#000}
+.sch-white .x-panel{background:#fff;color:#000}
+.sch-black-y .x-panel{background:#000;color:#FFFF00}
+.sch-black-b .x-panel{background:#000;color:#8FB7FF}
+.sch-green .x-panel{background:#A8F592;color:#000}
+.sch-magenta .x-panel{background:#F6A8DC;color:#000}
+.x-shell[class*=sch-] .x-stem,.x-shell[class*=sch-] .x-explain{background:rgba(127,127,127,.12);color:inherit}
+.x-shell[class*=sch-] .x-box{background:transparent;color:inherit;border-color:currentColor}
+.x-shell[class*=sch-] .x-l,.x-shell[class*=sch-] .x-why,.x-shell[class*=sch-] .x-note{color:inherit}
+.x-shell[class*=sch-] .x-box.sel{border-color:#C68A00}
+/* Phone and small-window sessions: the same tools in a layout built for one hand. */
+.pbar{position:sticky;top:calc(60px + env(safe-area-inset-top));z-index:4;display:flex;align-items:center;gap:8px;margin:-16px -16px 0;padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--line)}
+.pq{min-height:40px;padding:0 12px;border:1px solid var(--edge);background:var(--raise);font-weight:600;font-size:14px;white-space:nowrap}
+.pclock{flex:1;min-width:0;min-height:40px;padding:0;border:0;background:none;color:var(--muted);font-size:13px;text-align:center;white-space:nowrap}
+.pclock b{margin-left:6px;font:400 24px/1 var(--display);letter-spacing:.04em;color:var(--text);vertical-align:-2px}
+.pclock.late b{color:var(--danger)}
+.pflag{flex:none;width:44px;min-height:40px;border:1px solid var(--edge);background:var(--raise);font-size:18px;line-height:1}
+.pflag.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.pprog{position:absolute;left:0;right:0;bottom:-1px;height:3px}.pprog i{display:block;height:100%;background:var(--accent)}
+.popt{display:flex;gap:8px;align-items:stretch}
+.popt .opt{flex:1;min-width:0}
+.pstrike{flex:none;width:44px;margin-bottom:3px;border:1px solid var(--line);background:none;color:var(--muted);font-size:14px;font-weight:600;text-decoration:line-through}
+.pstrike[aria-pressed=true]{color:var(--text);border-color:var(--edge);background:var(--field)}
+.popt.struck .opt .t,.popt.struck .opt .l{text-decoration:line-through;opacity:.55}
+.opt.sel{border:2px solid var(--text)}.opt.sel .l{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.pmoves{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.palert{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.psheet-veil{position:fixed;inset:0;z-index:25;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+.psheet{width:100%;max-width:720px;max-height:78dvh;overflow-y:auto;background:var(--bg);padding:8px 16px calc(20px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.psh-head{display:flex;justify-content:space-between;align-items:center;min-height:48px}
+.psh-head b{font-size:17px}
+.pchips{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px}
+.pchip{min-height:38px;padding:0 14px;border:1px solid var(--edge);background:var(--raise);font-size:14px;font-weight:500}
+.pchip[aria-pressed=true]{background:var(--text);border-color:var(--text);color:var(--bg)}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(58px,1fr));gap:8px}
+.pn{position:relative;min-height:50px;padding:0 4px;border:1px solid var(--edge);background:var(--raise);font-weight:600;font-size:14px}
+.pn.att{background:var(--text);border-color:var(--text);color:var(--bg)}
+.pn.ok{background:var(--ok);border-color:var(--ok);color:var(--bg)}.pn.no{background:var(--danger);border-color:var(--danger);color:var(--bg)}
+.pn.cur{outline:3px solid var(--accent);outline-offset:2px}
+.pn .pf{position:absolute;top:2px;right:4px;font-size:11px}
+.pn[disabled]{opacity:.4;cursor:default}
+.plegend{margin-top:12px}
 </style>
 </head>
 <body>
@@ -105,7 +234,7 @@ textarea{min-height:80px;padding:10px 12px;resize:vertical}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.0.2';
+var VERSION = '1.1.0';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -309,8 +438,13 @@ function reviewSteps(list) {
   });
   return out;
 }
-function begin(mode) {
-  var steps = [], lane = 'A', note = '';
+function begin(mode, n) {
+  var steps = [], lane = 'A', note = '', x = examSkin();
+  if (mode === 'exam') {
+    steps = examSteps(n || 10);
+    if (!steps.length) { toast('Exam practice draws on packs you have done. Finish a lesson first.'); return; }
+    steps.push({ t: 'xresult' });
+  }
   if (mode === 'start' || mode === 'reviews') steps = reviewSteps(mode === 'start' ? dueReviews().slice(0, 3) : dueReviews());
   if (mode === 'start' || mode === 'lesson' || mode === 'switch') {
     lane = mode === 'switch' ? 'B' : 'A';
@@ -320,8 +454,15 @@ function begin(mode) {
   }
   if (note) steps.push({ t: 'info', text: note });
   if (!steps.length) { toast('Nothing due right now.'); return; }
+  if (mode === 'reviews') {
+    // Plain reviews run as one section with explanations held back until Finish; parked packs follow as lessons.
+    var plain = steps.filter(function (st) { return st.t === 'q' && st.kind === 'review'; }), rest = steps.filter(function (st) { return !(st.t === 'q' && st.kind === 'review'); });
+    if (plain.length) { plain.forEach(function (st) { st.d = true; }); steps = plain.concat([{ t: 'xresult' }], rest); }
+  }
   steps.push({ t: 'next' });
   S.sess = { steps: steps, i: 0, lane: lane, answers: [], startedAt: Date.now(), packStart: {}, closed: [] };
+  Object.assign(S.sess, examStart(steps, mode === 'exam' ? 'exam' : mode === 'reviews' ? 'reviews' : 'lesson'), { ui: x ? 'desk' : 'phone' });
+  X.alert = ''; X.modal = ''; X.hl = null; if (!X.locked) X.panel = ''; S.toast = '';
   if (lane !== state().active) setState({ active: lane });
   S.flagOpen = false;
   persist(); render(); window.scrollTo(0, 0);
@@ -329,7 +470,12 @@ function begin(mode) {
 function step() { return S.sess ? S.sess.steps[S.sess.i] : null; }
 function answerOf(st) { return S.sess.answers.filter(function (a) { return a.pack === st.pack.id && a.seq === st.seq && a.redo === !!st.redo; })[0]; }
 function pick(letter) {
-  var st = step(); if (!st || st.t !== 'q' || answerOf(st)) return;
+  var st = step(); if (!st || st.t !== 'q') return;
+  if (st.d && !S.sess.secDone) { // held back until Finish: click to choose, again to clear
+    var i = S.sess.i; if (S.sess.tent[i] === letter) delete S.sess.tent[i]; else S.sess.tent[i] = letter;
+    persist(); render(); return;
+  }
+  if (answerOf(st)) return;
   var r = st.pack.rows[st.seq], ok = letter === r[7];
   if (!S.sess.packStart[st.pack.id]) S.sess.packStart[st.pack.id] = Date.now();
   var a = { pack: st.pack.id, seq: st.seq, kind: st.kind, picked: letter, ok: ok, redo: !!st.redo, lane: st.pack.lane, eid: eid(), date: today() };
@@ -398,6 +544,7 @@ function advance() {
   var st = step(); if (!st) return;
   S.flagOpen = false;
   S.sess.i = Math.min(S.sess.i + 1, S.sess.steps.length - 1);
+  if (S.sess.x) S.sess.max = Math.max(S.sess.max || 0, S.sess.i);
   var nx = step();
   if (nx.t === 'close') closePack(nx);
   persist(); render(); window.scrollTo(0, 0);
@@ -440,7 +587,7 @@ function stop() {
       msg = 'Saved at question ' + n + ' of 6. Start picks up there.';
     }
   });
-  S.sess = null; S.flagOpen = false;
+  S.sess = null; S.flagOpen = false; X.panel = ''; X.modal = ''; X.alert = ''; X.locked = false;
   persist(); toast(msg); render(); sync();
 }
 function choose(what) {
@@ -554,6 +701,14 @@ function viewToday() {
     + (due.length ? '<button class="tbtn" data-a="begin" data-m="reviews">Reviews only (' + due.length + ')</button>' : '')
     + (nB && nB.block ? '<button class="tbtn" data-a="begin" data-m="switch">Switch lane: ' + esc(nB.block.id) + ' ' + esc(TOPIC[topicOf(nB.block.id)] || '') + '</button>' : '')
     + '</div></div></section>');
+  if (S.blocks.length) {
+    var pool = examPool().length, last = (load('cfa.exams') || []).slice(-1)[0];
+    var ns = [10, 30, 90].filter(function (n) { return n <= pool; }); if (pool && pool < 90 && (!ns.length || ns[ns.length - 1] < pool)) ns.push(pool);
+    var mins = function (n) { var m = Math.round(n * PACE / 60); return m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + m % 60 + ' min' : '') : m + ' min'; };
+    h.push('<section class="sec"><h2>Exam practice</h2><div class="pad"><p>Questions from packs you have done, in random order' + (examSkin() ? ', on the exam-style screen,' : '') + ' at exam pace (90 seconds each). Nothing is explained until you finish the section.</p>'
+      + (ns.length ? '<div class="actions">' + ns.map(function (n) { return '<button class="btn" data-a="begin" data-m="exam" data-n="' + n + '">' + n + ' questions · ' + mins(n) + '</button>'; }).join('') + '</div>' : '')
+      + '<p class="hint">' + (pool ? pool + ' questions to draw from.' + (pool >= 90 ? ' 90 is one full exam session.' : '') : 'Finish a lesson first; exam practice draws on packs you have done.') + (last ? ' Last: ' + last.right + ' of ' + last.n + ' on ' + esc(nice(last.date)) + '.' : '') + '</p></div></section>');
+  }
   var recent = S.log.slice(-1)[0];
   h.push('<section class="sec"><h2>Ready on this device</h2><div class="stats">'
     + '<div><p class="big">' + readyAhead('A') + '</p><p class="hint">Lane A packs ahead</p></div>'
@@ -605,7 +760,7 @@ function viewClose(st) {
   return h.join('');
 }
 function viewNext() {
-  var nA = laneNext('A'), nB = laneNext('B'), due = dueReviews(), h = ['<h2 class="big">Lesson saved. What next?</h2><div class="choice">'];
+  var nA = laneNext('A'), nB = laneNext('B'), due = dueReviews(), h = ['<h2 class="big">' + (S.sess && S.sess.mode === 'exam' ? 'Exam practice done' : 'Lesson saved') + '. What next?</h2><div class="choice">'];
   if (nA && nA.block) h.push('<button class="btn primary" data-a="choose" data-c="another">Another lesson<small>' + esc(nA.block.id + ' · ' + nA.block.title) + '</small></button>');
   else h.push('<button class="btn" disabled>Another lesson<small>The next Lane A pack is not built yet</small></button>');
   if (nB && nB.block) h.push('<button class="btn" data-a="choose" data-c="switch">Switch lane<small>' + esc(nB.block.id + ' · ' + (TOPIC[topicOf(nB.block.id)] || '') + ' · ' + nB.block.title) + '</small></button>');
@@ -616,6 +771,10 @@ function viewNext() {
 function viewSession() {
   var st = step();
   if (!st) { S.sess = null; return viewToday(); }
+  if (S.sess.x) return pView();
+  return viewSessionPlain(st);
+}
+function viewSessionPlain(st) {
   if (st.t === 'q') return viewQuestion(st);
   if (st.t === 'teach') return viewTeach(st);
   if (st.t === 'close') return viewClose(st);
@@ -698,11 +857,17 @@ function viewSettings() {
     + (S.err ? '<p class="hint">' + esc(S.err) + '</p>' : '')
     + '<p class="hint">' + pending() + ' change' + (pending() === 1 ? '' : 's') + ' waiting to sync. Last sync ' + esc(S.local.lastPull || 'never') + '. Packs on this device: ' + S.blocks.length + '.</p>'
     + '</div></section>');
+  if (DESK.matches) h.push('<section class="sec"><h2>This computer</h2><div class="pad"><p>Exam-style screen for sessions: <b>' + (examSkin() ? 'On' : 'Off') + '</b></p><p class="hint">Lays sessions out like the computer-based exam: section clock, navigator, flag, strike-out, highlight and section review. It applies from the next session you start.</p><div class="actions"><button class="btn" data-a="examui">' + (examSkin() ? 'Turn off' : 'Turn on') + '</button></div></div></section>');
   h.push('<section class="sec"><h2>About</h2><div class="pad"><p class="hint">CFA Review ' + VERSION + '. Lessons run from the copy on this device, so they work with no signal. The sheet gets your answers the next time the app opens with signal; the nightly pack builder reads them and writes new packs, which arrive the same way.</p></div></section>');
   return h.join('');
 }
 function render() {
   var root = document.getElementById('app'), h = [];
+  if (S.ready && S.sess && S.sess.x && S.sess.ui === 'desk') {
+    document.body.classList.add('cbt'); root.className = '';
+    var ex = viewExam(); if (S.sess) { root.innerHTML = ex; return; }
+  }
+  document.body.classList.remove('cbt'); root.className = 'app'; dropHlButton();
   var inSess = !!S.sess;
   h.push('<header class="top"><h1>' + (inSess ? 'Session' : 'CFA Review') + '</h1><button class="sync' + (S.err ? ' err' : '') + '" data-a="syncnow">' + esc(syncLabel()) + '</button></header>');
   if (!inSess) h.push('<nav class="tabs">' + [['today', 'Today'], ['cheat', 'Cheat sheets'], ['progress', 'Progress'], ['settings', 'Settings']].map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '" aria-pressed="' + (S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</nav>');
@@ -713,13 +878,405 @@ function render() {
   if (focus === 'cheatQ') { var el = document.getElementById('cheatQ'); if (el) { el.focus(); try { el.setSelectionRange(val, val); } catch (e) {} } }
 }
 
+/* ---------- exam-style screen (computers) ---------- */
+// On a computer, a session runs on a screen laid out like the computer-based exam: section clock, navigator,
+// flag, strike-out (right-click), highlight (drag over the question), section review, colour schemes and
+// Finish Test. Lessons still explain each answer at once. A reviews-only run and exam practice hold every
+// explanation until the section is finished, as the exam does. The exam's own keys are kept: Ctrl and + or -
+// to zoom (the browser does this), and the arrow keys to move the selected answer where answers can change.
+
+var DESK = window.matchMedia ? window.matchMedia('(min-width: 900px) and (pointer: fine)') : { matches: false };
+function examSkin() { return load('cfa.examui') !== 'off' && !!DESK.matches; }
+var PACE = 90;      // seconds a question: 135 minutes for 90 questions
+var CARD_TIME = 180; // seconds allowed for reading a teach card
+var SCHEMES = [['', 'Default colour scheme'], ['cream', 'Black text with cream background'], ['blue', 'Blue text with white background'], ['yellow', 'Black text with yellow background'], ['white', 'Black text with white background'], ['black-y', 'Yellow text with black background'], ['black-b', 'Light blue text with black background'], ['green', 'Black text with light green background'], ['magenta', 'Black text with light magenta background']];
+var SCH_LOOK = { '': 'background:#8DC63F;color:#fff', cream: 'background:#FBF6D0;color:#000', blue: 'background:#fff;color:#1A1AA6', yellow: 'background:#FFFF00;color:#000', white: 'background:#fff;color:#000', 'black-y': 'background:#000;color:#FFFF00', 'black-b': 'background:#000;color:#8FB7FF', green: 'background:#A8F592;color:#000', magenta: 'background:#F6A8DC;color:#000' };
+// Screen-only state, not saved: open panel, lock, dialog, clock view, alert, pending highlight, filters, colour preview.
+var X = { panel: '', locked: false, modal: '', clock: 'remain', alert: '', hl: null, filt: {}, tryScheme: null };
+
+var ICON = {
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+  gear: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.4 13a7.7 7.7 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.7 7.7 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.7c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>',
+  grid: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="3" width="5.5" height="5" rx="1.5"/><rect x="9.25" y="3" width="5.5" height="5" rx="1.5"/><rect x="16.5" y="3" width="5.5" height="5" rx="1.5"/><rect x="2" y="9.5" width="5.5" height="5" rx="1.5"/><rect x="9.25" y="9.5" width="5.5" height="5" rx="1.5"/><rect x="16.5" y="9.5" width="5.5" height="5" rx="1.5"/><rect x="2" y="16" width="5.5" height="5" rx="1.5"/><rect x="9.25" y="16" width="5.5" height="5" rx="1.5"/><rect x="16.5" y="16" width="5.5" height="5" rx="1.5"/></svg>',
+  help: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="currentColor"/><path d="M9 9.2a3 3 0 1 1 4.2 2.7c-.8.4-1.2 1-1.2 1.8v.8" fill="none" stroke="#4D4D4D" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="18" r="1.5" fill="#4D4D4D"/></svg>',
+  flag: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 2h2v20H5zM8 3c3-1.5 5 1.5 8 0s4-.5 4-.5v10s-1-1-4 .5-5-1.5-8 0z"/></svg>',
+  pen: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M15.5 3.5l5 5L10 19H5v-5zM3 21h18v1.5H3z"/></svg>',
+  lock: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7 10V7a5 5 0 0 1 9.6-2l-1.8.8A3 3 0 0 0 9 7v3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1z"/></svg>'
+};
+
+function hms(sec) { sec = Math.max(0, Math.round(sec)); var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return ('0' + h).slice(-2) + ':' + ('0' + m).slice(-2) + ':' + ('0' + s).slice(-2); }
+function budgetOf(steps) { return steps.reduce(function (t, st) { return t + (st.t === 'q' ? PACE : st.t === 'teach' ? CARD_TIME : 0); }, 0); }
+function examStart(steps, mode) {
+  return { x: true, mode: mode, budget: budgetOf(steps), used: 0, max: 0, tent: {}, flags: {}, strikes: {}, hl: {}, secDone: false, alerts: [] };
+}
+/** Questions from packs already done (learned, mastered or parked): lesson and review questions, one row each. */
+function examPool() {
+  var out = [];
+  S.blocks.forEach(function (b) {
+    var p = prog(b.id); if (!p || ['Learned', 'Mastered', 'Parked'].indexOf(p.status) < 0) return;
+    for (var s = 2; s <= 9; s++) { var r = b.rows[s]; if (r && r[3] && LETTERS.indexOf(r[7]) >= 0) out.push({ b: b, seq: s }); }
+  });
+  return out;
+}
+function oneRow(b, s) { var rows = {}; rows[s] = b.rows[s].slice(); return { id: b.id, title: b.title, part: b.part, lane: b.lane, module: b.module, rows: rows }; }
+function examSteps(n) {
+  var pool = examPool();
+  for (var i = pool.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = pool[i]; pool[i] = pool[j]; pool[j] = t; }
+  return pool.slice(0, n).map(function (q) { return { t: 'q', pack: oneRow(q.b, q.seq), seq: q.seq, kind: 'exam', d: true }; });
+}
+function secOpen() { var s = S.sess, st = step(); return !!(st && st.d && !s.secDone); }
+function attempted(i) { var s = S.sess, st = s.steps[i]; if (!st || st.t !== 'q') return false; return st.d && !s.secDone ? !!s.tent[i] : !!answerOf(st); }
+function canGo(i) {
+  var s = S.sess, st = s.steps[i];
+  if (!st || st.t === 'next') return false;
+  if (secOpen()) return !!st.d;
+  return i <= s.max;
+}
+function goTo(i) {
+  if (!canGo(i)) return;
+  S.sess.i = i; S.flagOpen = false; X.hl = null; if (!X.locked) X.panel = '';
+  persist(); render(); var p = document.querySelector('.x-panel'); if (p) p.scrollTop = 0;
+}
+function xNext() {
+  var s = S.sess, st = step(); if (!st) return;
+  if (secOpen()) { if (s.steps[s.i + 1] && s.steps[s.i + 1].d) goTo(s.i + 1); return; }
+  if (st.t === 'q' && !answerOf(st) && !(st.d && s.secDone)) return;
+  X.hl = null; if (!X.locked) X.panel = '';
+  advance();
+}
+/** Holds the section's picks back until now: logs them, scores them and opens every explanation. */
+function finishSection() {
+  var s = S.sess, right = 0, done = 0, n = 0;
+  s.steps.forEach(function (st, i) {
+    if (!st.d) return; n++;
+    var L = s.tent[i]; if (!L) return; done++;
+    var r = st.pack.rows[st.seq], a = { pack: st.pack.id, seq: st.seq, kind: st.kind, picked: L, ok: L === r[7], redo: false, lane: st.pack.lane, eid: eid(), date: today() };
+    if (a.ok) right++;
+    s.answers.push(a);
+    if (st.kind === 'review') commitReview(st, a); else a.committed = true; // exam practice stays on this device
+  });
+  s.secDone = true; s.result = { right: right, done: done, n: n, secs: Math.round(s.used) };
+  if (s.mode === 'exam' && !S.demo) { var hist = load('cfa.exams') || []; hist.push({ date: today(), n: n, done: done, right: right, secs: s.result.secs }); save('cfa.exams', hist.slice(-50)); }
+  var xi = -1; s.steps.forEach(function (st, i) { if (xi < 0 && st.t === 'xresult') xi = i; });
+  if (xi >= 0) { s.i = xi; s.max = Math.max(s.max, xi); }
+  X.modal = ''; if (!X.locked) X.panel = '';
+  persist(); render(); sync();
+}
+function xFinish() {
+  var st = step(); if (!st) return;
+  if (secOpen()) { X.modal = 'finishSec'; render(); return; }
+  if (st.t === 'next') { choose('done'); return; }
+  X.modal = 'finishRun'; render();
+}
+function hlText(text, list) {
+  var out = '', at = 0;
+  (list || []).forEach(function (rg, k) { out += esc(text.slice(at, rg[0])) + '<mark data-r="' + k + '">' + esc(text.slice(rg[0], rg[1])) + '</mark>'; at = rg[1]; });
+  return out + esc(text.slice(at));
+}
+function addHighlight(i, a, b) {
+  var list = (S.sess.hl[i] || []).concat([[a, b]]).sort(function (x, y) { return x[0] - y[0]; }), out = [];
+  list.forEach(function (rg) { var last = out[out.length - 1]; if (last && rg[0] <= last[1]) last[1] = Math.max(last[1], rg[1]); else out.push(rg.slice()); });
+  S.sess.hl[i] = out;
+}
+function textOffset(root, node, off) { var r = document.createRange(); r.setStart(root, 0); r.setEnd(node, off); return r.toString().length; }
+function showHlButton(x, y, payload) {
+  dropHlButton(); X.hl = payload;
+  var b = document.createElement('button');
+  b.className = 'x-hlbtn'; b.setAttribute('data-a', 'xhl'); b.title = payload.remove != null ? 'Remove highlight' : 'Highlight';
+  b.innerHTML = ICON.pen;
+  b.style.left = Math.min(window.innerWidth - 50, Math.max(4, x - 21)) + 'px'; b.style.top = Math.min(window.innerHeight - 50, y + 12) + 'px';
+  document.body.appendChild(b);
+}
+function dropHlButton() { var o = document.querySelector('.x-hlbtn'); if (o) o.parentNode.removeChild(o); }
+
+function xNavItem(i, label, inGrid) {
+  var s = S.sess, st = s.steps[i], cls = 'x-n';
+  if (i === s.i && !inGrid) cls += ' cur';
+  if (st.t === 'q') {
+    if (st.d && s.secDone) { var a = answerOf(st); cls += a && a.ok ? ' ok' : ' no'; }
+    else if (attempted(i)) cls += ' att';
+  }
+  return '<button class="' + cls + '" data-a="xgo" data-i="' + i + '"' + (canGo(i) ? '' : ' disabled') + ' aria-label="' + esc((st.t === 'q' ? 'Question ' : '') + label) + '">' + esc(label) + (s.flags[i] ? ICON.flag : '') + '</button>';
+}
+function xItems() {
+  var s = S.sess, n = 0;
+  return s.steps.map(function (st, i) {
+    if (st.t === 'next') return null;
+    var label = st.t === 'q' ? String(++n) : st.t === 'teach' ? 'Card' : st.t === 'close' ? 'Score' : st.t === 'xresult' ? 'Results' : 'Note';
+    return { i: i, label: label, q: st.t === 'q' };
+  }).filter(Boolean);
+}
+function xQuestion(st) {
+  var s = S.sess, i = s.i, r = st.pack.rows[st.seq], a = answerOf(st), open = st.d && !s.secDone;
+  var show = !open && (!!a || (st.d && s.secDone));
+  var picked = open ? s.tent[i] : a ? a.picked : '', strikes = s.strikes[i] || {}, h = [];
+  if (st.kind === 'pretest' && !a) h.push('<p class="x-note">Pretest: a guess is fine. The lesson comes right after.</p>');
+  if (st.kind === 'review' && !st.d) h.push('<p class="x-note">Review of ' + esc(st.pack.id) + '</p>');
+  h.push('<div class="x-stem" data-i="' + i + '">' + hlText(r[3], s.hl[i]) + '</div><div class="x-opts" role="radiogroup">');
+  LETTERS.forEach(function (L, k) {
+    var cls = 'x-box', tag = '';
+    if (picked === L) cls += ' sel';
+    if (show) {
+      if (L === r[7]) { cls += ' right'; tag = 'Answer'; }
+      else if (L === picked) { cls += ' wrong'; tag = 'Your pick'; }
+      if (L === r[7] && L === picked) tag = 'Answer · your pick';
+    }
+    h.push('<div class="x-opt' + (strikes[L] ? ' struck' : '') + '"><span class="x-l">' + L + '</span><button class="' + cls + '" role="radio" aria-checked="' + (picked === L) + '" data-a="pick" data-l="' + L + '"' + (show ? ' disabled' : '') + '>'
+      + '<span class="x-t">' + esc(r[4 + k]) + '</span>' + (tag ? '<span class="x-tag">' + tag + '</span>' : '') + (show && r[10 + k] ? '<span class="x-why">' + esc(r[10 + k]) + '</span>' : '') + '</button></div>');
+  });
+  h.push('</div>');
+  if (show) {
+    if (!picked) h.push('<p class="x-verdict no">Not answered. The answer is ' + esc(r[7]) + '.</p>');
+    else h.push('<p class="x-verdict ' + (picked === r[7] ? 'ok">Correct.' : 'no">Not that one. The answer is ' + esc(r[7]) + '.') + '</p>');
+    h.push('<p class="x-explain">' + esc(r[8] || 'No explanation is stored for this question yet. Report it so the builder adds one.') + '</p>');
+    if (S.flagOpen) h.push('<div><label for="flagText">What is wrong with this question?</label><textarea id="flagText" placeholder="Vague, not taught, wording is off…"></textarea><div class="actions"><button class="btn" data-a="flagsave">Send to the builder</button><button class="tbtn muted" data-a="flagcancel">Cancel</button></div></div>');
+    else h.push('<button class="x-link" data-a="flag">Report a problem with this question</button>');
+  }
+  return h.join('');
+}
+function xResult() {
+  var s = S.sess, res = s.result || { right: 0, done: 0, n: 0, secs: 0 }, pct = res.n ? Math.round(res.right / res.n * 100) : 0;
+  return '<p class="x-big">' + res.right + ' of ' + res.n + ' correct (' + pct + '%)</p>'
+    + '<p>' + (res.n - res.done ? (res.n - res.done) + ' not answered. ' : '') + 'Time used ' + hms(res.secs) + ' of ' + hms(res.n * PACE) + ' at exam pace.</p>'
+    + '<p class="x-note">' + (s.mode === 'exam' ? 'Exam practice stays on this device and does not change your reviews.' : 'Your review results are saved and synced.')
+    + ' Every question now shows its explanation: use the navigator or Back to go through them. Green was right, red was missed. Next carries on.</p>';
+}
+function xContent(st) {
+  if (st.t === 'q') return xQuestion(st);
+  if (st.t === 'teach') { var r = st.pack.rows[0]; return '<div class="card md">' + md(r ? r[3] : 'No teach card stored.') + '</div>' + (r && r[9] ? '<p class="x-note">Source: ' + esc(r[9]) + '</p>' : ''); }
+  if (st.t === 'close') return viewClose(st).replace(/<button class="btn primary wide" data-a="advance">Continue<\/button>/, '');
+  if (st.t === 'xresult') return xResult();
+  if (st.t === 'info') return '<p>' + esc(st.text) + '</p>';
+  return viewNext();
+}
+function xSide() {
+  var s = S.sess;
+  if (X.panel === 'review') {
+    var f = X.filt, any = f.u || f.a || f.fl;
+    var items = xItems().filter(function (o) {
+      if (!any) return true; if (!o.q) return false;
+      var at = attempted(o.i); return (f.u && !at) || (f.a && at) || (f.fl && !!s.flags[o.i]);
+    });
+    var chk = function (k, label) { return '<button class="x-check" data-a="xfilt" data-f="' + k + '" aria-pressed="' + !!f[k] + '"><i>' + (f[k] ? '&#10003;' : '') + '</i>' + label + '</button>'; };
+    return '<aside class="x-side" aria-label="Section Review"><div class="x-sidehead"><span>Section Review</span><button class="' + (X.locked ? 'on' : '') + '" data-a="xlock" title="' + (X.locked ? 'Unlock panel' : 'Lock panel') + '">' + ICON.lock + '</button><button data-a="xclose" title="Close panel">&#10005;</button></div>'
+      + '<div class="x-filter"><b>Filter by:</b>' + chk('u', 'Unattempted') + chk('a', 'Attempted') + chk('fl', 'Flagged') + '<button class="x-clear" data-a="xclear"' + (any ? '' : ' disabled') + '>&#10005; Clear</button></div>'
+      + '<div class="x-grid">' + items.map(function (o) { return xNavItem(o.i, o.label, true); }).join('') + (items.length ? '' : '<p class="x-note" style="grid-column:1/-1">Nothing matches.</p>') + '</div></aside>';
+  }
+  if (X.panel === 'prefs') {
+    var cur = X.tryScheme != null ? X.tryScheme : (load('cfa.scheme') || '');
+    return '<aside class="x-side" aria-label="Preferences"><div class="x-sidehead"><span>Preferences</span></div><div class="x-prefs">'
+      + SCHEMES.map(function (sc, k) { return '<button class="x-sch' + (k === 0 ? ' wide' : '') + (cur === sc[0] ? ' on' : '') + '" style="' + SCH_LOOK[sc[0]] + '" data-a="xscheme" data-s="' + sc[0] + '">' + esc(sc[1]) + '</button>'; }).join('')
+      + '</div><div class="x-sidefoot"><button class="x-btn" data-a="xprefok">&#10003; OK</button><button class="x-btn" data-a="xprefno">&#10005; Cancel</button></div></aside>';
+  }
+  return '';
+}
+function xModal() {
+  if (X.modal === 'finishSec') return '<div class="x-veil"><div class="x-dlg" role="dialog" aria-modal="true"><h2>Finish Section</h2><div class="in"><p>Finish this section? You can\'t change answers afterwards. Every question then shows its explanation.</p>'
+    + (function () { var s = S.sess, left = 0; s.steps.forEach(function (st, i) { if (st.d && !s.tent[i]) left++; }); return left ? '<p><b>' + left + ' question' + (left > 1 ? 's are' : ' is') + ' not answered.</b></p>' : ''; })()
+    + '</div><div class="acts"><button class="x-btn" data-a="xfinishsec">Finish</button><button class="x-btn" data-a="xmodalno">Cancel</button></div></div></div>';
+  if (X.modal === 'finishRun') return '<div class="x-veil"><div class="x-dlg" role="dialog" aria-modal="true"><h2>Finish Test</h2><div class="in"><p>Finish this session now? Your answers so far are saved, and Start picks up where you left off.</p></div>'
+    + '<div class="acts"><button class="x-btn" data-a="xfinishrun">Finish</button><button class="x-btn" data-a="xmodalno">Cancel</button></div></div></div>';
+  if (X.modal === 'help') return '<div class="x-veil" data-a="xmodalno"><div class="x-dlg" role="dialog" aria-modal="true" data-a="xnoop"><h2>How this screen works</h2><div class="in"><ul>'
+    + '<li><b>Answer:</b> click an option. In exam practice and reviews you can change it, or click it again to clear it, until you finish the section; the Up and Down arrow keys also move the selection.</li>'
+    + '<li><b>Strike out:</b> right-click an option; right-click again to undo.</li>'
+    + '<li><b>Highlight:</b> drag over question text, then click the highlighter button. Click highlighted text and the button again to remove it. Options can\'t be highlighted.</li>'
+    + '<li><b>Flag:</b> the flag button marks a question; it shows on its number.</li>'
+    + '<li><b>Section Review:</b> the grid icon lists every question; filter by unattempted, attempted or flagged; the padlock keeps it open.</li>'
+    + '<li><b>Clock:</b> click it to switch between time remaining at exam pace (90 seconds a question) and time elapsed. Alerts come at 30, 15 and 5 minutes. Nothing locks when time runs out.</li>'
+    + '<li><b>Zoom:</b> Ctrl and + or -, as on exam day.</li>'
+    + '<li><b>Finish Test:</b> ends the section or the session, after a check.</li>'
+    + '</ul><p class="x-note">On exam day the clock counts the whole section, and nothing is explained until your results.</p></div><div class="acts"><button class="x-btn" data-a="xmodalno">Close</button></div></div></div>';
+  return '';
+}
+function viewExam() {
+  var s = S.sess, st = step();
+  if (!st) { S.sess = null; return ''; }
+  var items = xItems(), qs = items.filter(function (o) { return o.q; });
+  var qn = 0; qs.forEach(function (o, k) { if (o.i === s.i) qn = k + 1; });
+  var pct = qs.length ? Math.round(qs.filter(function (o) { return attempted(o.i); }).length / qs.length * 100) : 0;
+  var section = s.mode === 'exam' ? 'Exam practice' : st.pack ? st.pack.id : '';
+  var left = s.budget - s.used, remain = X.clock === 'remain';
+  var mode = s.mode === 'exam' ? 'Exam practice' : s.mode === 'reviews' ? 'Reviews' : 'Lesson';
+  var scheme = X.tryScheme != null ? X.tryScheme : (load('cfa.scheme') || '');
+  var nextOk = st.t !== 'next' && (secOpen() ? !!(s.steps[s.i + 1] && s.steps[s.i + 1].d) : !(st.t === 'q' && !answerOf(st) && !(st.d && s.secDone)));
+  var h = ['<div class="x-shell' + (scheme ? ' sch-' + scheme : '') + '">'];
+  h.push('<header class="x-top"><div class="x-where"><p><b>Question:</b> ' + (qn || '&ndash;') + '</p><p><b>Section:</b> ' + esc(section) + '</p></div>'
+    + '<button class="x-clock" data-a="xclock" title="Switch between time remaining and time elapsed">' + ICON.clock + '<span><span id="xclockLbl">' + (remain ? 'Section Time Remaining:' : 'Time Elapsed:') + '</span><br><span id="xclock">' + hms(remain ? left : s.used) + '</span></span></button>'
+    + '<div class="x-right"><div class="x-prog"><div class="x-bar"><i style="width:' + pct + '%"></i></div><span>Progress ' + pct + '% &middot; <span id="xel">' + hms(s.used) + '</span> elapsed</span></div><button class="x-finish" data-a="xfinish">Finish Test</button></div>'
+    + (X.alert ? '<div class="x-alert" role="alert">' + esc(X.alert) + '<button data-a="xalertno" aria-label="Dismiss alert">&times;</button></div>' : '')
+    + '</header>');
+  h.push('<div class="x-strip"><span><b>Test:</b> CFA Review</span><span><b>Mode</b>: ' + mode + '</span></div>');
+  h.push('<div class="x-body"><nav class="x-nav" aria-label="Navigate to question">' + items.map(function (o) { return xNavItem(o.i, o.label, false); }).join('') + '</nav>');
+  h.push('<div class="x-panel">' + xContent(st) + '</div></div>');
+  h.push('<footer class="x-foot"><div class="x-tools"><button class="x-ico" data-a="xpanel" data-p="prefs" title="Preferences">' + ICON.gear + '</button><button class="x-ico" data-a="xpanel" data-p="review" title="Section Review">' + ICON.grid + '</button><button class="x-ico" data-a="xhelp" title="How this screen works">' + ICON.help + '</button></div>'
+    + '<div class="x-moves">' + (st.t === 'q' ? '<button class="x-btn flag' + (s.flags[s.i] ? ' on' : '') + '" data-a="xflag" title="Flag this question" aria-pressed="' + !!s.flags[s.i] + '">' + ICON.flag + '</button>' : '')
+    + '<button class="x-btn" data-a="xback"' + (canGo(s.i - 1) ? '' : ' disabled') + '>&#8249; Back</button>'
+    + (st.t === 'next' ? '' : '<button class="x-btn" data-a="xnext"' + (nextOk ? '' : ' disabled') + '>Next &#8250;</button>') + '</div></footer>');
+  h.push(xSide() + xModal());
+  if (S.toast) h.push('<div class="x-toast" role="status">' + esc(S.toast) + '</div>');
+  h.push('</div>');
+  return h.join('');
+}
+function xClick(a, t) {
+  var s = S.sess;
+  if (a === 'xnext') xNext();
+  else if (a === 'xback') goTo(s.i - 1);
+  else if (a === 'xgo') goTo(Number(t.getAttribute('data-i')));
+  else if (a === 'xflag') { if (s.flags[s.i]) delete s.flags[s.i]; else s.flags[s.i] = true; persist(); render(); }
+  else if (a === 'xfinish') xFinish();
+  else if (a === 'xfinishsec') finishSection();
+  else if (a === 'xfinishrun') { X.modal = ''; X.panel = ''; s.i = s.max; stop(); }
+  else if (a === 'xmodalno') { X.modal = ''; render(); }
+  else if (a === 'xhelp') { X.modal = 'help'; render(); }
+  else if (a === 'xclock') { X.clock = X.clock === 'remain' ? 'elapsed' : 'remain'; render(); }
+  else if (a === 'xalertno') { X.alert = ''; render(); }
+  else if (a === 'xpanel') { var p = t.getAttribute('data-p'); X.panel = X.panel === p ? '' : p; X.tryScheme = null; if (X.panel !== 'review') X.locked = false; render(); }
+  else if (a === 'xclose') { X.panel = ''; X.locked = false; render(); }
+  else if (a === 'xlock') { X.locked = !X.locked; render(); }
+  else if (a === 'xfilt') { var k = t.getAttribute('data-f'); X.filt[k] = !X.filt[k]; render(); }
+  else if (a === 'xclear') { X.filt = {}; render(); }
+  else if (a === 'xscheme') { X.tryScheme = t.getAttribute('data-s'); render(); }
+  else if (a === 'xprefok') { if (X.tryScheme != null) save('cfa.scheme', X.tryScheme); X.tryScheme = null; X.panel = ''; render(); }
+  else if (a === 'xprefno') { X.tryScheme = null; X.panel = ''; render(); }
+  else if (a === 'xnoop') {}
+  else if (a === 'xstrike') { var L = t.getAttribute('data-l'), m = s.strikes[s.i] = s.strikes[s.i] || {}; if (m[L]) delete m[L]; else m[L] = true; persist(); render(); }
+  else if (a === 'xhl') {
+    var hl = X.hl, i = s.i; dropHlButton(); X.hl = null;
+    if (!hl) return;
+    if (hl.add) addHighlight(i, hl.add[0], hl.add[1]);
+    else if (hl.remove != null && s.hl[i]) s.hl[i].splice(hl.remove, 1);
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
+    persist(); render();
+  }
+  else return false;
+  return true;
+}
+document.addEventListener('contextmenu', function (ev) {
+  if (!S.sess || !S.sess.x) return;
+  var b = ev.target.closest('.x-opt'); if (!b) return;
+  var btn = b.querySelector('[data-a=pick]'); if (!btn || btn.disabled) return;
+  ev.preventDefault();
+  var i = S.sess.i, L = btn.getAttribute('data-l'), m = S.sess.strikes[i] = S.sess.strikes[i] || {};
+  if (m[L]) delete m[L]; else m[L] = true;
+  persist(); render();
+});
+document.addEventListener('mouseup', function (ev) {
+  if (!S.sess || !S.sess.x || ev.button !== 0) return;
+  if (ev.target.closest && ev.target.closest('.x-hlbtn')) return;
+  dropHlButton(); X.hl = null;
+  var box = document.querySelector('.x-stem'); if (!box) return;
+  var sel = window.getSelection();
+  if (sel && !sel.isCollapsed && sel.rangeCount && box.contains(sel.anchorNode) && box.contains(sel.focusNode)) {
+    var rg = sel.getRangeAt(0), a = textOffset(box, rg.startContainer, rg.startOffset), b = textOffset(box, rg.endContainer, rg.endOffset);
+    if (b > a) showHlButton(ev.clientX, ev.clientY, { add: [a, b] });
+    return;
+  }
+  var mk = ev.target.closest && ev.target.closest('.x-stem mark');
+  if (mk) showHlButton(ev.clientX, ev.clientY, { remove: Number(mk.getAttribute('data-r')) });
+});
+var lastTick = Date.now();
+setInterval(function () {
+  var now = Date.now(), d = Math.min(5, (now - lastTick) / 1000); lastTick = now;
+  var s = S.sess; if (!s || !s.x || document.visibilityState !== 'visible') return;
+  if (s.mode === 'exam' && s.secDone) return; // the clock stops at the results
+  s.used += d;
+  var left = s.budget - s.used, c = document.getElementById('xclock'), e = document.getElementById('xel');
+  if (c) c.textContent = hms(X.clock === 'remain' ? left : s.used);
+  if (e) e.textContent = hms(s.used);
+  var fire = '';
+  [30, 15, 5].forEach(function (m) { if (s.budget > m * 60 && left <= m * 60 && s.alerts.indexOf(m) < 0) { s.alerts.push(m); fire = 'You have ' + m + ' minutes left'; } });
+  if (left <= 0 && s.alerts.indexOf(0) < 0) { s.alerts.push(0); fire = 'Exam-pace time is up. Nothing locks; carry on.'; }
+  if (fire) { X.alert = fire; persist(); render(); }
+  else if (Math.floor(s.used) % 15 === 0) persist();
+}, 1000);
+
+/* ---------- phone version of the exam tools ---------- */
+// Same session rules as the computer screen (held-back sections, flags, strike-outs, clock, question list),
+// laid out for a phone: a slim bar with the question count, clock and flag, a strike button beside each
+// option, and the question list as a bottom sheet.
+
+function pBar() {
+  var s = S.sess, st = step(), items = xItems(), qs = items.filter(function (o) { return o.q; }), qn = 0;
+  qs.forEach(function (o, k) { if (o.i === s.i) qn = k + 1; });
+  var pct = qs.length ? Math.round(qs.filter(function (o) { return attempted(o.i); }).length / qs.length * 100) : 0;
+  var left = s.budget - s.used, remain = X.clock === 'remain';
+  return '<div class="pbar"><button class="pq" data-a="xpanel" data-p="review" aria-label="Question list">' + (qn ? 'Q ' + qn + ' / ' + qs.length : qs.length + ' Qs') + ' &#9662;</button>'
+    + '<button class="pclock' + (remain && left <= 0 ? ' late' : '') + '" data-a="xclock" title="Switch between time left and time elapsed"><span id="xclockLbl">' + (remain ? 'left' : 'elapsed') + '</span><b id="xclock">' + hms(remain ? left : s.used) + '</b></button>'
+    + (st.t === 'q' ? '<button class="pflag' + (s.flags[s.i] ? ' on' : '') + '" data-a="xflag" aria-label="Mark this question" aria-pressed="' + !!s.flags[s.i] + '">&#9873;</button>' : '')
+    + '<div class="pprog"><i style="width:' + pct + '%"></i></div></div>';
+}
+function pQuestion(st) {
+  var s = S.sess, i = s.i, r = st.pack.rows[st.seq], a = answerOf(st), open = st.d && !s.secDone;
+  var show = !open && (!!a || (st.d && s.secDone));
+  var picked = open ? s.tent[i] : a ? a.picked : '', strikes = s.strikes[i] || {}, h = [];
+  var head = st.kind === 'exam' ? 'Exam practice' : st.kind === 'review' ? st.pack.id + ' · review' : st.pack.id + ' · question ' + st.seq + ' of 6' + (st.redo ? ' · re-ask' : '');
+  h.push('<p class="qhead">' + esc(head) + '</p>');
+  if (st.kind === 'pretest' && !a) h.push('<p class="hint">Pretest: a guess is fine. The lesson comes right after.</p>');
+  if (open) h.push('<p class="hint">Answers are held back until you finish the section. Tap again to clear a pick.</p>');
+  h.push('<p class="stem">' + esc(r[3]) + '</p><div class="opts">');
+  LETTERS.forEach(function (L, k) {
+    var cls = 'opt', why = '', tag = '';
+    if (open && picked === L) cls += ' sel';
+    if (show) {
+      if (L === r[7]) cls += ' right'; if (L === picked) cls += ' picked'; why = r[10 + k];
+      tag = (L === r[7] ? '<span class="tagl">Answer</span>' : '') + (L === picked ? '<span class="tagl">Your pick</span>' : '');
+    }
+    h.push('<div class="popt' + (strikes[L] && !show ? ' struck' : '') + '"><button class="' + cls + '" data-a="pick" data-l="' + L + '"' + (show ? ' disabled' : '') + '><span class="l">' + L + '</span><span class="t">' + esc(r[4 + k]) + tag
+      + (why ? '<span class="why">' + esc(why) + '</span>' : '') + '</span></button>'
+      + (show ? '' : '<button class="pstrike" data-a="xstrike" data-l="' + L + '" aria-pressed="' + !!strikes[L] + '" aria-label="Strike out ' + L + '">' + L + '</button>') + '</div>');
+  });
+  h.push('</div>');
+  if (show) {
+    if (!picked) h.push('<p class="verdict no">Not answered. The answer is ' + esc(r[7]) + '.</p>');
+    else h.push('<p class="verdict ' + (picked === r[7] ? 'ok">Correct.' : 'no">Not that one. The answer is ' + esc(r[7]) + '.') + '</p>');
+    h.push('<p class="explain">' + esc(r[8] || 'No explanation is stored for this question yet. Flag it so the builder adds one.') + '</p>');
+  }
+  var back = '<button class="btn" data-a="xback"' + (canGo(i - 1) ? '' : ' disabled') + '>&#8249; Back</button>';
+  if (open) {
+    h.push('<div class="pmoves">' + back + '<button class="btn" data-a="xnext"' + (s.steps[i + 1] && s.steps[i + 1].d ? '' : ' disabled') + '>Next &#8250;</button></div>');
+    h.push('<button class="btn primary wide" data-a="xfinish">Finish section</button>');
+  } else if (show && st.d) h.push('<div class="pmoves">' + back + '<button class="btn primary" data-a="xnext">Next &#8250;</button></div>');
+  else if (a) h.push(i > 0 && canGo(i - 1) ? '<div class="pmoves">' + back + '<button class="btn primary" data-a="advance">Next</button></div>' : '<button class="btn primary wide" data-a="advance">Next</button>');
+  if (show && S.flagOpen) h.push('<div><label for="flagText">What is wrong with this question?</label><textarea id="flagText" placeholder="Vague, not taught, wording is off…"></textarea><div class="actions"><button class="btn" data-a="flagsave">Flag it</button><button class="tbtn muted" data-a="flagcancel">Cancel</button></div></div>');
+  var links = (st.d ? '' : '<button class="tbtn muted" data-a="stop">Stop for now</button>') + (show && !S.flagOpen ? '<button class="tbtn muted" data-a="flag">Flag this question</button>' : '');
+  if (links) h.push('<div class="stopbar">' + links + '</div>');
+  return h.join('');
+}
+function pSheet() {
+  if (X.panel !== 'review') return '';
+  var s = S.sess, f = X.filt, any = f.u || f.a || f.fl;
+  var items = xItems().filter(function (o) { if (!any) return true; if (!o.q) return false; var at = attempted(o.i); return (f.u && !at) || (f.a && at) || (f.fl && !!s.flags[o.i]); });
+  var chip = function (k, label) { return '<button class="pchip" data-a="xfilt" data-f="' + k + '" aria-pressed="' + !!f[k] + '">' + label + '</button>'; };
+  var cells = items.map(function (o) {
+    var st = s.steps[o.i], cls = 'pn';
+    if (o.i === s.i) cls += ' cur';
+    if (st.t === 'q') { if (st.d && s.secDone) { var a = answerOf(st); cls += a && a.ok ? ' ok' : ' no'; } else if (attempted(o.i)) cls += ' att'; }
+    return '<button class="' + cls + '" data-a="xgo" data-i="' + o.i + '"' + (canGo(o.i) ? '' : ' disabled') + '>' + esc(o.label) + (s.flags[o.i] ? '<span class="pf">&#9873;</span>' : '') + '</button>';
+  }).join('');
+  return '<div class="psheet-veil" data-a="xclose"><div class="psheet" data-a="xnoop" role="dialog" aria-label="Question list"><div class="psh-head"><b>Questions</b><button class="tbtn" data-a="xclose">Close</button></div>'
+    + '<div class="pchips">' + chip('u', 'Unanswered') + chip('a', 'Answered') + chip('fl', 'Flagged') + (any ? '<button class="pchip" data-a="xclear">Clear</button>' : '') + '</div>'
+    + '<div class="pgrid">' + (cells || '<p class="hint">Nothing matches.</p>') + '</div>'
+    + '<p class="hint plegend">' + (s.secDone && s.mode !== 'lesson' ? 'Green was right, red was missed. ' : 'Dark is answered. ') + '&#9873; marks a flag. Tap a number to go there.</p></div></div>';
+}
+function pView() {
+  var s = S.sess, st = step(), h = [];
+  if (st.t !== 'next') h.push(pBar());
+  if (X.alert) h.push('<div class="banner palert"><span>' + esc(X.alert) + '</span><button class="tbtn" data-a="xalertno">Dismiss</button></div>');
+  if (st.t === 'q') h.push(pQuestion(st));
+  else if (st.t === 'xresult') h.push(xResult().replace('use the navigator or Back', 'use the question list or Back') + '<div class="pmoves"><button class="btn" data-a="xback"' + (canGo(s.i - 1) ? '' : ' disabled') + '>&#8249; Back</button><button class="btn primary" data-a="xnext">Continue</button></div>');
+  else h.push(viewSessionPlain(st));
+  return h.join('') + pSheet() + xModal();
+}
+
 /* ---------- events ---------- */
 
 document.addEventListener('click', function (ev) {
   var t = ev.target.closest('[data-a]'); if (!t || t.disabled) return;
   var a = t.getAttribute('data-a');
+  if (S.sess && S.sess.x && /^x/.test(a) && xClick(a, t)) return;
   if (a === 'tab') { S.tab = t.getAttribute('data-t'); render(); }
-  else if (a === 'begin') begin(t.getAttribute('data-m'));
+  else if (a === 'begin') begin(t.getAttribute('data-m'), Number(t.getAttribute('data-n')) || 0);
+  else if (a === 'examui') { save('cfa.examui', examSkin() ? 'off' : 'on'); render(); }
   else if (a === 'pick') pick(t.getAttribute('data-l'));
   else if (a === 'advance') advance();
   else if (a === 'stop') stop();
@@ -760,6 +1317,16 @@ document.addEventListener('click', function (ev) {
 });
 document.addEventListener('input', function (ev) { if (ev.target.id === 'cheatQ') { S.cheatQ = ev.target.value; render(); } });
 document.addEventListener('keydown', function (ev) {
+  if (S.sess && S.sess.x && S.sess.ui === 'desk') { // the exam's own keys only: arrows move the selection where answers can still change; Esc closes a panel
+    if (ev.key === 'Escape') { X.modal = ''; if (!X.locked) X.panel = ''; dropHlButton(); render(); return; }
+    if (/INPUT|TEXTAREA/.test((ev.target || {}).tagName || '') || X.modal) return;
+    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && secOpen() && step().t === 'q') {
+      ev.preventDefault();
+      var cur = LETTERS.indexOf(S.sess.tent[S.sess.i]), nx = ev.key === 'ArrowDown' ? (cur + 1) % 3 : (cur <= 0 ? 2 : cur - 1);
+      S.sess.tent[S.sess.i] = LETTERS[nx]; persist(); render();
+    }
+    return;
+  }
   if (!S.sess || /INPUT|TEXTAREA/.test((ev.target || {}).tagName || '')) return;
   var st = step(); if (!st) return;
   var k = ev.key.toUpperCase();
