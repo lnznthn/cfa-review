@@ -191,6 +191,8 @@ body.cbt{background:#DFE6E9;overflow:hidden}
 .x-shell[class*=sch-] .x-box{background:transparent;color:inherit;border-color:currentColor}
 .x-shell[class*=sch-] .x-l,.x-shell[class*=sch-] .x-why,.x-shell[class*=sch-] .x-note{color:inherit}
 .x-shell[class*=sch-] .x-box.sel{border-color:#C68A00}
+.x-box.rev{cursor:pointer}.x-why.more,.opt.more .why{font-style:italic;opacity:.75}
+.opt.right:not([disabled]),.opt.picked:not([disabled]){cursor:pointer}
 /* Phone and small-window sessions: the same tools in a layout built for one hand. */
 .pbar{position:sticky;top:calc(60px + env(safe-area-inset-top));z-index:4;display:flex;align-items:center;gap:8px;margin:-16px -16px 0;padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--line)}
 .pq{min-height:40px;padding:0 12px;border:1px solid var(--edge);background:var(--raise);font-weight:600;font-size:14px;white-space:nowrap}
@@ -234,7 +236,7 @@ body.cbt{background:#DFE6E9;overflow:hidden}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.1.0';
+var VERSION = '1.2.0';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -469,13 +471,22 @@ function begin(mode, n) {
 }
 function step() { return S.sess ? S.sess.steps[S.sess.i] : null; }
 function answerOf(st) { return S.sess.answers.filter(function (a) { return a.pack === st.pack.id && a.seq === st.seq && a.redo === !!st.redo; })[0]; }
+/** A pick only selects; Submit checks it (in a held-back section, Finish does). Click the selected option again to clear it. */
 function pick(letter) {
-  var st = step(); if (!st || st.t !== 'q') return;
-  if (st.d && !S.sess.secDone) { // held back until Finish: click to choose, again to clear
-    var i = S.sess.i; if (S.sess.tent[i] === letter) delete S.sess.tent[i]; else S.sess.tent[i] = letter;
-    persist(); render(); return;
-  }
-  if (answerOf(st)) return;
+  var st = step(), s = S.sess; if (!st || st.t !== 'q') return;
+  s.tent = s.tent || {};
+  if (answerOf(st) || (st.d && s.secDone)) return;
+  var i = s.i; if (s.tent[i] === letter) delete s.tent[i]; else s.tent[i] = letter;
+  persist(); render();
+}
+function submitPick() {
+  var st = step(), s = S.sess; if (!st || st.t !== 'q' || st.d || answerOf(st)) return;
+  var L = (s.tent || {})[s.i]; if (!L) return;
+  delete s.tent[s.i];
+  commitPick(L);
+}
+function commitPick(letter) {
+  var st = step();
   var r = st.pack.rows[st.seq], ok = letter === r[7];
   if (!S.sess.packStart[st.pack.id]) S.sess.packStart[st.pack.id] = Date.now();
   var a = { pack: st.pack.id, seq: st.seq, kind: st.kind, picked: letter, ok: ok, redo: !!st.redo, lane: st.pack.lane, eid: eid(), date: today() };
@@ -940,6 +951,7 @@ function goTo(i) {
 function xNext() {
   var s = S.sess, st = step(); if (!st) return;
   if (secOpen()) { if (s.steps[s.i + 1] && s.steps[s.i + 1].d) goTo(s.i + 1); return; }
+  if (st.t === 'q' && !st.d && !answerOf(st)) { submitPick(); return; }
   if (st.t === 'q' && !answerOf(st) && !(st.d && s.secDone)) return;
   X.hl = null; if (!X.locked) X.panel = '';
   advance();
@@ -1009,7 +1021,7 @@ function xItems() {
 function xQuestion(st) {
   var s = S.sess, i = s.i, r = st.pack.rows[st.seq], a = answerOf(st), open = st.d && !s.secDone;
   var show = !open && (!!a || (st.d && s.secDone));
-  var picked = open ? s.tent[i] : a ? a.picked : '', strikes = s.strikes[i] || {}, h = [];
+  var picked = a ? a.picked : s.tent[i] || '', strikes = s.strikes[i] || {}, seen = (s.why || {})[i] || {}, h = [];
   if (st.kind === 'pretest' && !a) h.push('<p class="x-note">Pretest: a guess is fine. The lesson comes right after.</p>');
   if (st.kind === 'review' && !st.d) h.push('<p class="x-note">Review of ' + esc(st.pack.id) + '</p>');
   h.push('<div class="x-stem" data-i="' + i + '">' + hlText(r[3], s.hl[i]) + '</div><div class="x-opts" role="radiogroup">');
@@ -1021,10 +1033,12 @@ function xQuestion(st) {
       else if (L === picked) { cls += ' wrong'; tag = 'Your pick'; }
       if (L === r[7] && L === picked) tag = 'Answer · your pick';
     }
-    h.push('<div class="x-opt' + (strikes[L] ? ' struck' : '') + '"><span class="x-l">' + L + '</span><button class="' + cls + '" role="radio" aria-checked="' + (picked === L) + '" data-a="pick" data-l="' + L + '"' + (show ? ' disabled' : '') + '>'
-      + '<span class="x-t">' + esc(r[4 + k]) + '</span>' + (tag ? '<span class="x-tag">' + tag + '</span>' : '') + (show && r[10 + k] ? '<span class="x-why">' + esc(r[10 + k]) + '</span>' : '') + '</button></div>');
+    var open1 = show && (L === picked || L === r[7] || seen[L]);
+    h.push('<div class="x-opt' + (strikes[L] && !show ? ' struck' : '') + '"><span class="x-l">' + L + '</span><button class="' + cls + (show ? ' rev' : '') + '" role="radio" aria-checked="' + (picked === L) + '" data-a="' + (show ? 'xwhy' : 'pick') + '" data-l="' + L + '"' + (show ? ' aria-expanded="' + !!open1 + '"' : '') + '>'
+      + '<span class="x-t">' + esc(r[4 + k]) + '</span>' + (tag ? '<span class="x-tag">' + tag + '</span>' : '') + (open1 && r[10 + k] ? '<span class="x-why">' + esc(r[10 + k]) + '</span>' : show && r[10 + k] ? '<span class="x-why more">Click to see why</span>' : '') + '</button></div>');
   });
   h.push('</div>');
+  if (show) h.push('<p class="x-note">Click any option to read why it is right or wrong.</p>');
   if (show) {
     if (!picked) h.push('<p class="x-verdict no">Not answered. The answer is ' + esc(r[7]) + '.</p>');
     else h.push('<p class="x-verdict ' + (picked === r[7] ? 'ok">Correct.' : 'no">Not that one. The answer is ' + esc(r[7]) + '.') + '</p>');
@@ -1098,7 +1112,8 @@ function viewExam() {
   var left = s.budget - s.used, remain = X.clock === 'remain';
   var mode = s.mode === 'exam' ? 'Exam practice' : s.mode === 'reviews' ? 'Reviews' : 'Lesson';
   var scheme = X.tryScheme != null ? X.tryScheme : (load('cfa.scheme') || '');
-  var nextOk = st.t !== 'next' && (secOpen() ? !!(s.steps[s.i + 1] && s.steps[s.i + 1].d) : !(st.t === 'q' && !answerOf(st) && !(st.d && s.secDone)));
+  var pre = st.t === 'q' && !st.d && !answerOf(st); // a lesson pick waiting for Submit
+  var nextOk = st.t !== 'next' && (pre ? !!s.tent[s.i] : secOpen() ? !!(s.steps[s.i + 1] && s.steps[s.i + 1].d) : !(st.t === 'q' && !answerOf(st) && !(st.d && s.secDone)));
   var h = ['<div class="x-shell' + (scheme ? ' sch-' + scheme : '') + '">'];
   h.push('<header class="x-top"><div class="x-where"><p><b>Question:</b> ' + (qn || '&ndash;') + '</p><p><b>Section:</b> ' + esc(section) + '</p></div>'
     + '<button class="x-clock" data-a="xclock" title="Switch between time remaining and time elapsed">' + ICON.clock + '<span><span id="xclockLbl">' + (remain ? 'Section Time Remaining:' : 'Time Elapsed:') + '</span><br><span id="xclock">' + hms(remain ? left : s.used) + '</span></span></button>'
@@ -1111,7 +1126,7 @@ function viewExam() {
   h.push('<footer class="x-foot"><div class="x-tools"><button class="x-ico" data-a="xpanel" data-p="prefs" title="Preferences">' + ICON.gear + '</button><button class="x-ico" data-a="xpanel" data-p="review" title="Section Review">' + ICON.grid + '</button><button class="x-ico" data-a="xhelp" title="How this screen works">' + ICON.help + '</button></div>'
     + '<div class="x-moves">' + (st.t === 'q' ? '<button class="x-btn flag' + (s.flags[s.i] ? ' on' : '') + '" data-a="xflag" title="Flag this question" aria-pressed="' + !!s.flags[s.i] + '">' + ICON.flag + '</button>' : '')
     + '<button class="x-btn" data-a="xback"' + (canGo(s.i - 1) ? '' : ' disabled') + '>&#8249; Back</button>'
-    + (st.t === 'next' ? '' : '<button class="x-btn" data-a="xnext"' + (nextOk ? '' : ' disabled') + '>Next &#8250;</button>') + '</div></footer>');
+    + (st.t === 'next' ? '' : '<button class="x-btn" data-a="xnext"' + (nextOk ? '' : ' disabled') + '>' + (pre ? 'Submit' : 'Next &#8250;') + '</button>') + '</div></footer>');
   h.push(xSide() + xModal());
   if (S.toast) h.push('<div class="x-toast" role="status">' + esc(S.toast) + '</div>');
   h.push('</div>');
@@ -1139,6 +1154,8 @@ function xClick(a, t) {
   else if (a === 'xprefok') { if (X.tryScheme != null) save('cfa.scheme', X.tryScheme); X.tryScheme = null; X.panel = ''; render(); }
   else if (a === 'xprefno') { X.tryScheme = null; X.panel = ''; render(); }
   else if (a === 'xnoop') {}
+  else if (a === 'xsubmit') submitPick();
+  else if (a === 'xwhy') { var w = s.why = s.why || {}, wl = w[s.i] = w[s.i] || {}, WL = t.getAttribute('data-l'); if (wl[WL]) delete wl[WL]; else wl[WL] = true; persist(); render(); }
   else if (a === 'xstrike') { var L = t.getAttribute('data-l'), m = s.strikes[s.i] = s.strikes[s.i] || {}; if (m[L]) delete m[L]; else m[L] = true; persist(); render(); }
   else if (a === 'xhl') {
     var hl = X.hl, i = s.i; dropHlButton(); X.hl = null;
@@ -1208,24 +1225,27 @@ function pBar() {
 function pQuestion(st) {
   var s = S.sess, i = s.i, r = st.pack.rows[st.seq], a = answerOf(st), open = st.d && !s.secDone;
   var show = !open && (!!a || (st.d && s.secDone));
-  var picked = open ? s.tent[i] : a ? a.picked : '', strikes = s.strikes[i] || {}, h = [];
+  var picked = a ? a.picked : s.tent[i] || '', strikes = s.strikes[i] || {}, seen = (s.why || {})[i] || {}, h = [];
   var head = st.kind === 'exam' ? 'Exam practice' : st.kind === 'review' ? st.pack.id + ' · review' : st.pack.id + ' · question ' + st.seq + ' of 6' + (st.redo ? ' · re-ask' : '');
   h.push('<p class="qhead">' + esc(head) + '</p>');
   if (st.kind === 'pretest' && !a) h.push('<p class="hint">Pretest: a guess is fine. The lesson comes right after.</p>');
   if (open) h.push('<p class="hint">Answers are held back until you finish the section. Tap again to clear a pick.</p>');
+  else if (!a && !st.d) h.push('<p class="hint">Pick, then Submit. Tap again to clear a pick.</p>');
   h.push('<p class="stem">' + esc(r[3]) + '</p><div class="opts">');
   LETTERS.forEach(function (L, k) {
     var cls = 'opt', why = '', tag = '';
-    if (open && picked === L) cls += ' sel';
+    if (!show && picked === L) cls += ' sel';
     if (show) {
-      if (L === r[7]) cls += ' right'; if (L === picked) cls += ' picked'; why = r[10 + k];
+      if (L === r[7]) cls += ' right'; if (L === picked) cls += ' picked';
+      why = L === picked || L === r[7] || seen[L] ? r[10 + k] : r[10 + k] ? 'Tap to see why' : ''; if (why === 'Tap to see why') cls += ' more';
       tag = (L === r[7] ? '<span class="tagl">Answer</span>' : '') + (L === picked ? '<span class="tagl">Your pick</span>' : '');
     }
-    h.push('<div class="popt' + (strikes[L] && !show ? ' struck' : '') + '"><button class="' + cls + '" data-a="pick" data-l="' + L + '"' + (show ? ' disabled' : '') + '><span class="l">' + L + '</span><span class="t">' + esc(r[4 + k]) + tag
+    h.push('<div class="popt' + (strikes[L] && !show ? ' struck' : '') + '"><button class="' + cls + '" data-a="' + (show ? 'xwhy' : 'pick') + '" data-l="' + L + '"><span class="l">' + L + '</span><span class="t">' + esc(r[4 + k]) + tag
       + (why ? '<span class="why">' + esc(why) + '</span>' : '') + '</span></button>'
       + (show ? '' : '<button class="pstrike" data-a="xstrike" data-l="' + L + '" aria-pressed="' + !!strikes[L] + '" aria-label="Strike out ' + L + '">' + L + '</button>') + '</div>');
   });
   h.push('</div>');
+  if (show) h.push('<p class="hint">Tap any option to read why it is right or wrong.</p>');
   if (show) {
     if (!picked) h.push('<p class="verdict no">Not answered. The answer is ' + esc(r[7]) + '.</p>');
     else h.push('<p class="verdict ' + (picked === r[7] ? 'ok">Correct.' : 'no">Not that one. The answer is ' + esc(r[7]) + '.') + '</p>');
@@ -1237,6 +1257,7 @@ function pQuestion(st) {
     h.push('<button class="btn primary wide" data-a="xfinish">Finish section</button>');
   } else if (show && st.d) h.push('<div class="pmoves">' + back + '<button class="btn primary" data-a="xnext">Next &#8250;</button></div>');
   else if (a) h.push(i > 0 && canGo(i - 1) ? '<div class="pmoves">' + back + '<button class="btn primary" data-a="advance">Next</button></div>' : '<button class="btn primary wide" data-a="advance">Next</button>');
+  else h.push('<button class="btn primary wide" data-a="xsubmit"' + (picked ? '' : ' disabled') + '>Submit</button>');
   if (show && S.flagOpen) h.push('<div><label for="flagText">What is wrong with this question?</label><textarea id="flagText" placeholder="Vague, not taught, wording is off…"></textarea><div class="actions"><button class="btn" data-a="flagsave">Flag it</button><button class="tbtn muted" data-a="flagcancel">Cancel</button></div></div>');
   var links = (st.d ? '' : '<button class="tbtn muted" data-a="stop">Stop for now</button>') + (show && !S.flagOpen ? '<button class="tbtn muted" data-a="flag">Flag this question</button>' : '');
   if (links) h.push('<div class="stopbar">' + links + '</div>');
@@ -1320,7 +1341,7 @@ document.addEventListener('keydown', function (ev) {
   if (S.sess && S.sess.x && S.sess.ui === 'desk') { // the exam's own keys only: arrows move the selection where answers can still change; Esc closes a panel
     if (ev.key === 'Escape') { X.modal = ''; if (!X.locked) X.panel = ''; dropHlButton(); render(); return; }
     if (/INPUT|TEXTAREA/.test((ev.target || {}).tagName || '') || X.modal) return;
-    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && secOpen() && step().t === 'q') {
+    if ((ev.key === 'ArrowDown' || ev.key === 'ArrowUp') && step().t === 'q' && (secOpen() || (!step().d && !answerOf(step())))) {
       ev.preventDefault();
       var cur = LETTERS.indexOf(S.sess.tent[S.sess.i]), nx = ev.key === 'ArrowDown' ? (cur + 1) % 3 : (cur <= 0 ? 2 : cur - 1);
       S.sess.tent[S.sess.i] = LETTERS[nx]; persist(); render();
@@ -1331,6 +1352,7 @@ document.addEventListener('keydown', function (ev) {
   var st = step(); if (!st) return;
   var k = ev.key.toUpperCase();
   if (st.t === 'q' && !answerOf(st) && LETTERS.indexOf(k) >= 0) pick(k);
+  else if (ev.key === 'Enter' && st.t === 'q' && !st.d && !answerOf(st)) submitPick();
   else if (ev.key === 'Enter' && (st.t !== 'q' || answerOf(st))) advance();
 });
 window.addEventListener('online', function () { S.err = ''; sync(); });
@@ -1373,6 +1395,7 @@ Promise.all([idb.get('packs'), idb.get('cheat'), idb.get('log')]).then(function 
   index();
   // A session left open (the app was closed mid-question) carries on where it was.
   if (S.sess && (!S.sess.steps || !S.sess.steps.length)) S.sess = null;
+  if (S.sess && !S.sess.x) Object.assign(S.sess, examStart(S.sess.steps, 'lesson'), { ui: examSkin() ? 'desk' : 'phone', max: S.sess.i });
   S.ready = true; render();
   if (/[?&]demo\b/.test(location.search)) startDemo();
   else if (S.conn) sync();

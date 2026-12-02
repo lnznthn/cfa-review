@@ -33,7 +33,7 @@ with sync_playwright() as p:
     pg.click('text=Start')
     # Review of 4.1.1 (rc 1 -> Seq 8, answer is 'ABC'[8%3] = 'C'). Answer it wrong with A.
     check(pg.is_visible('text=4.1.1 · review'), 'review comes first')
-    pg.click('.opt[data-l=A]')
+    pg.click('.opt[data-l=A]'); pg.click('[data-a=xsubmit]')
     check(pg.is_visible('text=Not that one. The answer is C.'), 'wrong verdict names the answer')
     check(pg.is_visible('text=Why C is right for 4.1.1 seq 8.'), 'explanation shown on a miss')
     check(pg.is_visible('text=Not this: A error.') and pg.is_visible('text=Correct: C reason.'), 'every option explained')
@@ -44,7 +44,7 @@ with sync_playwright() as p:
     pg.click('text=Questions')
     for s in range(2, 7):
         ans = 'ABC'[s % 3]
-        pg.click('.opt[data-l=%s]' % ans)
+        pg.click('.opt[data-l=%s]' % ans); pg.click('[data-a=xsubmit]')
         check(pg.is_visible('text=Correct.'), 're-ask seq %d correct shows verdict' % s)
         if s == 2:
             check(pg.is_visible('text=Why %s is right for 4.1.0 seq 2.' % ans), 'explanation shown on a correct answer')
@@ -54,12 +54,12 @@ with sync_playwright() as p:
     pg.click('text=Continue')
     # Lesson 4.1.2: pretest, teach, then stop at question 3
     check(pg.is_visible('text=Pretest: a guess is fine'), 'pretest note')
-    pg.click('.opt[data-l=B]')  # seq1 answer B
+    pg.click('.opt[data-l=B]'); pg.click('[data-a=xsubmit]')  # seq1 answer B
     pg.click('text=Next')
     check(pg.is_visible('text=Point two, with'), 'teach card renders')
     pg.screenshot(path='shots/04-teach.png', full_page=True)
     pg.click('text=Questions')
-    pg.click('.opt[data-l=C]')  # seq2 answer C (2%3=2 -> C) correct
+    pg.click('.opt[data-l=C]'); pg.click('[data-a=xsubmit]')  # seq2 answer C (2%3=2 -> C) correct
     pg.click('text=Next')
     pg.click('text=Stop for now')
     check(pg.is_visible('text=Saved at question 3 of 6'), 'stop message names the question')
@@ -80,7 +80,7 @@ with sync_playwright() as p:
     pg.click('text=Questions')
     check(pg.is_visible('text=4.1.2 · question 3 of 6'), 'resume at question 3')
     for s in range(3, 7):
-        pg.click('.opt[data-l=%s]' % 'ABC'[s % 3])
+        pg.click('.opt[data-l=%s]' % 'ABC'[s % 3]); pg.click('[data-a=xsubmit]')
         if s == 5:
             pg.click('text=Flag this question'); pg.fill('#flagText', 'wording is off'); pg.click('text=Flag it')
         pg.click('text=Next')
@@ -93,7 +93,7 @@ with sync_playwright() as p:
     pg.screenshot(path='shots/06-next.png', full_page=True)
     pg.click('text=Another lesson')
     # 4.2.1 has no per-option notes: explanation still shows
-    pg.click('.opt[data-l=A]')
+    pg.click('.opt[data-l=A]'); pg.click('[data-a=xsubmit]')
     check(pg.is_visible('text=Why B is right for 4.2.1 seq 1.'), 'Why shows even without per-option notes')
     pg.click('text=Stop for now')
     pg.wait_for_selector('text=Synced', timeout=10000)
@@ -111,7 +111,7 @@ with sync_playwright() as p:
     ctx.set_offline(True)
     pg.click('text=Start')
     pg.click('text=Questions')
-    pg.click('.opt[data-l=C]')
+    pg.click('.opt[data-l=C]'); pg.click('[data-a=xsubmit]')
     check(pg.is_visible('text=Why C is right for 4.2.1 seq 2.'), 'works offline')
     pg.click('text=Stop for now')
     pg.click('nav >> text=Progress')
@@ -137,7 +137,7 @@ with sync_playwright() as p:
     # Desktop + dark
     pg2 = b.new_context(viewport={'width': 1280, 'height': 900}, color_scheme='dark').new_page()
     pg2.goto(BASE + '?demo')
-    pg2.click('text=Start'); pg2.click('[data-a=pick][data-l=A]')
+    pg2.click('text=Start'); pg2.click('[data-a=pick][data-l=A]'); pg2.click('[data-a=xnext]')
     check(pg2.is_visible('.x-shell') and pg2.is_visible('.x-verdict'), 'computer session uses the exam-style screen')
     pg2.screenshot(path='shots/09-demo-dark.png', full_page=True)
     check(not errs, 'no page errors: %s' % errs)
