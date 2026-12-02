@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<script>try{var t=JSON.parse(localStorage.getItem('cfa.theme'));if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <meta name="theme-color" content="#F5F6F7" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0F1113" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -16,11 +17,13 @@
 @font-face{font-family:'Geist';src:url(fonts/geist-sans-latin-400-normal.woff2) format('woff2');font-weight:400;font-display:swap}
 @font-face{font-family:'Geist';src:url(fonts/geist-sans-latin-500-normal.woff2) format('woff2');font-weight:500;font-display:swap}
 @font-face{font-family:'Geist';src:url(fonts/geist-sans-latin-600-normal.woff2) format('woff2');font-weight:600;font-display:swap}
-/* Design tokens. One typeface, neutral greys, one accent. Light here, dark for a dark device.
+/* Design tokens. One typeface, neutral greys, one accent. Light here; dark follows the device unless Settings > Appearance picks one (html[data-theme]).
    Every rule below uses only tokens; the exam-style screen remaps them to its fixed exam colours and Arial (body.cbt). */
 :root{--bg:#F5F6F7;--card:#FFFFFF;--text:#15181C;--muted:#59616A;--line:#DCE0E4;--edge:#A7AFB8;--field:#FFFFFF;--accent:#0E6672;--accent-soft:#E3EFF0;--on-accent:#FFFFFF;--link:#0E6672;--attn:#8A5A00;--attn-soft:#FBF3E0;--danger:#B3261E;--ok:#1E7A34;--r:8px;--r-sm:6px;
   --sans:'Geist',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--bg:#0F1113;--card:#171A1E;--text:#ECEEF0;--muted:#9AA3AC;--line:#2B3036;--edge:#56606A;--field:#121518;--accent:#5BB6B9;--accent-soft:#16302F;--on-accent:#0B0D0F;--link:#7CCBCD;--attn:#E3B54F;--attn-soft:#2A2312;--danger:#FF7B72;--ok:#6FD08C}}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0F1113;--card:#171A1E;--text:#ECEEF0;--muted:#9AA3AC;--line:#2B3036;--edge:#56606A;--field:#121518;--accent:#5BB6B9;--accent-soft:#16302F;--on-accent:#0B0D0F;--link:#7CCBCD;--attn:#E3B54F;--attn-soft:#2A2312;--danger:#FF7B72;--ok:#6FD08C}}
+:root[data-theme=dark]{--bg:#0F1113;--card:#171A1E;--text:#ECEEF0;--muted:#9AA3AC;--line:#2B3036;--edge:#56606A;--field:#121518;--accent:#5BB6B9;--accent-soft:#16302F;--on-accent:#0B0D0F;--link:#7CCBCD;--attn:#E3B54F;--attn-soft:#2A2312;--danger:#FF7B72;--ok:#6FD08C;color-scheme:dark}
+:root[data-theme=light]{color-scheme:light}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;border-radius:0}
 html,body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.5 var(--sans);-webkit-text-size-adjust:100%}
 body{overscroll-behavior:none}
@@ -243,7 +246,7 @@ body.cbt .btn{min-height:40px}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.3.1';
+var VERSION = '1.4.0';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -875,6 +878,8 @@ function viewSettings() {
     + (S.err ? '<p class="hint">' + esc(S.err) + '</p>' : '')
     + '<p class="hint">' + pending() + ' change' + (pending() === 1 ? '' : 's') + ' waiting to sync. Last sync ' + esc(S.local.lastPull || 'never') + '. Packs on this device: ' + S.blocks.length + '.</p>'
     + '</div></section>');
+  var th = theme();
+  h.push('<section class="sec"><h2>Appearance</h2><div class="pad"><div class="pchips" role="group" aria-label="Appearance" style="margin:0">' + [['system', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) { return '<button class="pchip" data-a="theme" data-t="' + o[0] + '" aria-pressed="' + (th === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div><p class="hint">Saved on this device. The exam-style screen keeps the exam\'s own colours either way.</p></div></section>');
   if (DESK.matches) h.push('<section class="sec"><h2>This computer</h2><div class="pad"><p>Exam-style screen for sessions: <b>' + (examSkin() ? 'On' : 'Off') + '</b></p><p class="hint">Lays sessions out like the computer-based exam: section clock, navigator, flag, strike-out, highlight and section review. It applies from the next session you start.</p><div class="actions"><button class="btn" data-a="examui">' + (examSkin() ? 'Turn off' : 'Turn on') + '</button></div></div></section>');
   h.push('<section class="sec"><h2>About</h2><div class="pad"><p class="hint">CFA Review ' + VERSION + ', lessons for the CFA Program Level I exam. Lessons run from the copy on this device, so they work with no signal. The sheet gets your answers the next time the app opens with signal; the nightly pack builder reads them and writes new packs, which arrive the same way.</p></div></section>');
   return h.join('');
@@ -905,6 +910,15 @@ function render() {
 // to zoom (the browser does this), and the arrow keys to move the selected answer where answers can change.
 
 var DESK = window.matchMedia ? window.matchMedia('(min-width: 900px) and (pointer: fine)') : { matches: false };
+function theme() { var t = load('cfa.theme'); return t === 'light' || t === 'dark' ? t : 'system'; }
+function applyTheme() {
+  var t = theme(), root = document.documentElement;
+  if (t === 'system') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', t);
+  document.querySelectorAll('meta[name=theme-color]').forEach(function (m) {
+    if (!m.getAttribute('data-auto')) m.setAttribute('data-auto', m.getAttribute('content'));
+    m.setAttribute('content', t === 'dark' ? '#0F1113' : t === 'light' ? '#F5F6F7' : m.getAttribute('data-auto'));
+  });
+}
 function examSkin() { return load('cfa.examui') !== 'off' && !!DESK.matches; }
 var PACE = 90;      // seconds a question: 135 minutes for 90 questions
 var CARD_TIME = 180; // seconds allowed for reading a teach card
@@ -1323,6 +1337,7 @@ document.addEventListener('click', function (ev) {
   if (S.sess && S.sess.x && /^x/.test(a) && xClick(a, t)) return;
   if (a === 'tab') { S.tab = t.getAttribute('data-t'); render(); }
   else if (a === 'begin') begin(t.getAttribute('data-m'), Number(t.getAttribute('data-n')) || 0);
+  else if (a === 'theme') { save('cfa.theme', t.getAttribute('data-t')); applyTheme(); render(); }
   else if (a === 'examui') { save('cfa.examui', examSkin() ? 'off' : 'on'); render(); }
   else if (a === 'pick') pick(t.getAttribute('data-l'));
   else if (a === 'advance') advance();
@@ -1416,6 +1431,7 @@ function startDemo() {
 
 /* ---------- start ---------- */
 
+applyTheme();
 Promise.all([idb.get('packs'), idb.get('cheat'), idb.get('log')]).then(function (v) {
   S.packs = v[0] || []; S.cheat = v[1] || []; S.log = v[2] || [];
   index();

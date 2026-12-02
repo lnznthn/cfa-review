@@ -57,7 +57,7 @@ Fonts: Geist and Bebas Neue, SIL Open Font License 1.1 (see `fonts/README.md`).
 
 ## Look
 
-One typeface (Geist), neutral greys and a single teal accent, in light and dark. The exam-style screen on computers keeps the exam's own look (Arial, grey and green); every step shown inside it, including teach cards, scores and the next-step choice, takes the same exam type and colours.
+One typeface (Geist), neutral greys and a single teal accent, in light and dark. Settings > Appearance picks Match device, Light or Dark, saved on each device. The exam-style screen on computers keeps the exam's own look (Arial, grey and green); every step shown inside it, including teach cards, scores and the next-step choice, takes the same exam type and colours.
 
 ## Trademark notice
 
