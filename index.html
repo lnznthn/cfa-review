@@ -1,0 +1,816 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#FAFAFA" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D0D0D" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="CFA Review">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<title>CFA Review</title>
+<style>
+@font-face{font-family:'Bebas Neue';src:url(fonts/bebas-neue-latin-400-normal.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Geist';src:url(fonts/geist-sans-latin-400-normal.woff2) format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Geist';src:url(fonts/geist-sans-latin-500-normal.woff2) format('woff2');font-weight:500;font-display:swap}
+@font-face{font-family:'Geist';src:url(fonts/geist-sans-latin-600-normal.woff2) format('woff2');font-weight:600;font-display:swap}
+/* Design tokens, shared with Team HQ. Light here, dark for a dark device. Rules below use only tokens. */
+:root{--bg:#FAFAFA;--text:#0D0D0D;--muted:#5C5C5C;--line:rgba(0,0,0,.16);--edge:#6E6E6E;--field:#FFFFFF;--raise:#FFFFFF;--raise-edge:#0D0D0D;--accent:#FFD400;--accent-edge:#9A8000;--on-accent:#0D0D0D;--attn:#7A6000;--danger:#B3261E;--ok:#1E6B34;--sec:var(--bg);
+  --sans:'Geist',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;--display:'Bebas Neue','Arial Narrow','Roboto Condensed',Impact,sans-serif;color-scheme:light dark}
+@media (prefers-color-scheme:dark){:root{--bg:#0D0D0D;--text:#FAFAFA;--muted:#A3A3A3;--line:rgba(255,255,255,.14);--edge:#8A8A8A;--field:#161616;--raise:#242424;--raise-edge:#000000;--attn:#FFD400;--danger:#FF6B6B;--ok:#6FD08C}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;border-radius:0}
+html,body{margin:0;background:var(--bg);color:var(--text);font:400 16px/1.45 var(--sans);-webkit-text-size-adjust:100%}
+body{overscroll-behavior:none}
+b{font-weight:600}
+h1,h2,h3,p{margin:0;font-weight:400}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;margin:0}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+input:focus-visible,textarea:focus-visible,select:focus-visible{outline-offset:-2px}
+.app{max-width:720px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+header.top{display:flex;align-items:center;gap:8px;min-height:60px;padding:8px 8px 4px 16px;position:sticky;top:env(safe-area-inset-top);background:var(--bg);z-index:5}
+header.top h1{flex:1;min-width:0;font:400 28px/1 var(--display);letter-spacing:.02em}
+.sync{min-height:44px;padding:0 8px;border:0;background:none;color:var(--muted);font-size:13px;font-weight:500;white-space:nowrap}
+.sync.err{color:var(--attn)}
+nav.tabs{display:flex;gap:22px;padding:0 16px;border-bottom:1px solid var(--line);position:sticky;top:calc(60px + env(safe-area-inset-top));background:var(--bg);z-index:4;overflow-x:auto}
+nav.tabs button{min-height:44px;padding:0;border:0;border-bottom:2px solid transparent;background:none;color:var(--muted);font-size:15px;font-weight:500;white-space:nowrap}
+nav.tabs button[aria-pressed=true]{color:var(--text);border-bottom-color:var(--text)}
+main{flex:1;display:flex;flex-direction:column;gap:20px;padding:16px 16px calc(40px + env(safe-area-inset-bottom))}
+.sec{position:relative;margin-top:10px;padding-top:6px;border:1px solid var(--line)}
+.sec>h2{position:absolute;top:-10px;left:10px;max-width:calc(100% - 20px);padding:0 8px;background:var(--sec);font:500 13px/20px var(--sans);color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pad{padding:12px 14px 14px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;align-items:baseline;gap:12px;padding:10px 14px;border-top:1px solid var(--line)}
+.sec>h2+.row,.sec>.row:first-child{border-top:0}
+.row .ttl{flex:1;min-width:0}
+.meta{flex:none;font-size:13px;color:var(--muted);white-space:nowrap}
+.meta.attn{color:var(--attn);font-weight:500}.meta.ok{color:var(--ok);font-weight:500}
+.hint{font-size:13px;color:var(--muted)}
+.big{font:400 40px/1 var(--display);letter-spacing:.02em}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1px;background:var(--line)}
+.stats>div{background:var(--bg);padding:10px 14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 18px;margin-bottom:4px;border:1px solid var(--edge);background:var(--raise);color:var(--text);box-shadow:0 4px 0 var(--raise-edge);font-weight:500;text-align:center}
+.btn:active:not([disabled]){transform:translateY(2px);box-shadow:0 2px 0 var(--raise-edge)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);box-shadow:0 4px 0 var(--accent-edge);font-weight:600}
+.btn.primary:active:not([disabled]){box-shadow:0 2px 0 var(--accent-edge)}
+.btn.wide{width:100%}
+.btn[disabled]{opacity:.5;cursor:default}
+.tbtn{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--text);font-size:15px;font-weight:500;text-decoration:underline;text-underline-offset:4px}
+.tbtn.muted{color:var(--muted)}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px 20px}
+.banner{border:1px solid var(--attn);color:var(--attn);padding:10px 14px;font-weight:500}
+label{display:block;margin-bottom:6px;font-size:13px;color:var(--muted)}
+input,textarea,select{width:100%;min-height:48px;padding:0 12px;border:1px solid var(--edge);background:var(--field);font-size:16px}
+textarea{min-height:80px;padding:10px 12px;resize:vertical}
+/* Session */
+.qhead{font-size:13px;font-weight:500;color:var(--muted);letter-spacing:.01em}
+.stem{font-size:18px;line-height:1.45;font-weight:500;white-space:pre-wrap}
+.opts{display:flex;flex-direction:column;gap:10px}
+.opt{display:flex;gap:12px;align-items:flex-start;width:100%;min-height:56px;padding:12px 14px 12px 12px;border:1px solid var(--edge);background:var(--raise);box-shadow:0 3px 0 var(--raise-edge);text-align:left;margin-bottom:3px}
+.opt:active:not([disabled]){transform:translateY(2px);box-shadow:0 1px 0 var(--raise-edge)}
+.opt .l{flex:none;width:28px;height:28px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--edge);font-weight:600;font-size:14px}
+.opt .t{flex:1;min-width:0;padding-top:3px}
+.opt[disabled]{cursor:default;box-shadow:none;transform:none}
+.opt.right{border-color:var(--ok)}.opt.right .l{background:var(--ok);border-color:var(--ok);color:var(--bg)}
+.opt.picked:not(.right){border-color:var(--danger)}.opt.picked:not(.right) .l{background:var(--danger);border-color:var(--danger);color:var(--bg)}
+.opt .why{display:block;margin-top:6px;font-size:14px;color:var(--muted)}
+.opt .tagl{display:inline-block;margin-left:6px;font-size:12px;font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.opt.right .tagl{color:var(--ok)}.opt.picked:not(.right) .tagl{color:var(--danger)}
+.verdict{font-size:18px;font-weight:600}
+.verdict.ok{color:var(--ok)}.verdict.no{color:var(--danger)}
+.explain{border-left:3px solid var(--accent);padding:4px 0 4px 12px;white-space:pre-wrap}
+.card{border:1px solid var(--line);padding:14px;display:flex;flex-direction:column;gap:8px}
+.md ul{margin:0;padding-left:20px}.md li{margin:4px 0}.md p{margin:0 0 8px}.md h3{font-weight:600;font-size:17px;margin:0 0 8px}
+.md table{border-collapse:collapse;width:100%;font-size:14px}
+.md th,.md td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+.md th{font-weight:600;background:var(--field)}
+.tablewrap{overflow-x:auto}
+.choice{display:flex;flex-direction:column;gap:10px}
+.choice .btn{flex-direction:column;align-items:flex-start;padding:10px 16px;text-align:left}
+.choice .btn small{font-weight:400;font-size:13px;color:inherit;opacity:.8}
+.stopbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:4px}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;max-width:90%;padding:12px 16px;background:var(--text);color:var(--bg);font-weight:500;text-align:center;z-index:30}
+@media (min-width:900px){.app{max-width:860px}main{padding:20px 32px 48px}}
+@media (min-width:900px) and (pointer:fine){.btn,.tbtn,.sync{min-height:42px}.opt{min-height:48px}}
+</style>
+</head>
+<body>
+<div id="app" class="app"></div>
+<script>
+'use strict';
+/*
+ * CFA Review. Runs the pre-written lesson packs offline. Packs, progress and the answer log live in a
+ * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
+ * The repository holds code and invented sample data only.
+ */
+var VERSION = '1.0.1';
+var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
+var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
+var LETTERS = ['A', 'B', 'C'];
+
+/* ---------- storage ---------- */
+
+function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+var idb = (function () {
+  var dbp = null;
+  function db() {
+    if (!dbp) dbp = new Promise(function (res, rej) {
+      if (!window.indexedDB) { rej(new Error('no idb')); return; }
+      var r = indexedDB.open('cfa-review', 1);
+      r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+    return dbp;
+  }
+  function tx(mode, fn) { return db().then(function (d) { return new Promise(function (res, rej) { var t = d.transaction('kv', mode), st = t.objectStore('kv'), out = fn(st); t.oncomplete = function () { res(out && out.result); }; t.onerror = function () { rej(t.error); }; }); }); }
+  return {
+    get: function (k) { return tx('readonly', function (st) { return st.get(k); }).catch(function () { return load('cfa.big.' + k); }); },
+    set: function (k, v) { return tx('readwrite', function (st) { st.put(v, k); }).catch(function () { save('cfa.big.' + k, v); }); },
+    clear: function () { return tx('readwrite', function (st) { st.clear(); }).catch(function () {}); }
+  };
+})();
+
+var S = {
+  conn: load('cfa.conn'),
+  local: load('cfa.local') || { progress: {}, state: null, quizzes: [], packsHash: '', lastPull: '', serverState: {} },
+  outbox: load('cfa.outbox') || { events: [], progress: {}, state: null, quizzes: {}, notes: [] },
+  timings: load('cfa.timings') || [],
+  packs: [], cheat: [], log: [], blocks: [], byId: {},
+  tab: 'today', sess: load('cfa.sess'), busy: false, err: '', at: '', toast: '', demo: false, ready: false, openQuiz: '', cheatQ: '', flagOpen: false
+};
+function persist() { if (S.demo) return; save('cfa.local', S.local); save('cfa.outbox', S.outbox); save('cfa.timings', S.timings); save('cfa.sess', S.sess); }
+
+/* ---------- dates (in the sheet's time zone, sent with every sync; the device's until the first one) ---------- */
+
+function zone() { return (S.local && S.local.tz) || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; }
+
+function parts(d) {
+  var o = {};
+  new Intl.DateTimeFormat('en-CA', { timeZone: zone(), year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d || new Date()).forEach(function (p) { o[p.type] = p.value; });
+  return o;
+}
+function today() { var p = parts(); return p.year + '-' + p.month + '-' + p.day; }
+var lastStamp = '';
+/** Sheet time to the millisecond, never repeating, so the newest local write always wins the merge. */
+function stamp() {
+  var d = new Date(), p = parts(d), s = p.year + '-' + p.month + '-' + p.day + ' ' + p.hour + ':' + p.minute + ':' + p.second + '.' + ('00' + d.getMilliseconds()).slice(-3);
+  if (s <= lastStamp) { var ms = Number(lastStamp.slice(-3)) + 1; s = ms < 1000 ? lastStamp.slice(0, -3) + ('00' + ms).slice(-3) : lastStamp + '1'; }
+  lastStamp = s; return s;
+}
+function addDays(ymd, n) { var a = ymd.split('-').map(Number), d = new Date(Date.UTC(a[0], a[1] - 1, a[2] + n)); return d.toISOString().slice(0, 10); }
+function weekStart(ymd) { var a = ymd.split('-').map(Number), wd = new Date(Date.UTC(a[0], a[1] - 1, a[2])).getUTCDay(); return addDays(ymd, -((wd + 6) % 7)); }
+var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function nice(ymd) { if (!ymd) return ''; var a = ymd.split('-'); return Number(a[2]) + ' ' + MONTHS[Number(a[1]) - 1]; }
+function eid() { var s = ''; var a = new Uint8Array(12); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach(function (_, i) { a[i] = Math.random() * 256; }); a.forEach(function (b) { s += ('0' + b.toString(16)).slice(-2); }); return s; }
+
+/* ---------- text ---------- */
+
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function inline(s) { return esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>'); }
+/** Teach cards and cheat sheets: a heading line, bullet lines, paragraphs and pipe tables. Everything is escaped first. */
+function md(text) {
+  var lines = String(text || '').replace(/\r/g, '').split('\n'), out = [], i = 0, first = true;
+  while (i < lines.length) {
+    var ln = lines[i];
+    if (!ln.trim()) { i++; continue; }
+    if (/^\s*\|/.test(ln)) {
+      var rows = [];
+      while (i < lines.length && /^\s*\|/.test(lines[i])) { rows.push(lines[i]); i++; }
+      var cells = rows.filter(function (r) { return !/^\s*\|[\s:|-]+\|\s*$/.test(r); }).map(function (r) { return r.trim().replace(/^\||\|$/g, '').split('|').map(function (c) { return c.trim(); }); });
+      if (cells.length) out.push('<div class="tablewrap"><table><thead><tr>' + cells[0].map(function (c) { return '<th>' + inline(c) + '</th>'; }).join('') + '</tr></thead><tbody>'
+        + cells.slice(1).map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + inline(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>');
+      first = false; continue;
+    }
+    if (/^\s*[-•]\s+/.test(ln)) {
+      var items = [];
+      while (i < lines.length && /^\s*[-•]\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*[-•]\s+/, '')); i++; }
+      out.push('<ul>' + items.map(function (x) { return '<li>' + inline(x) + '</li>'; }).join('') + '</ul>');
+      first = false; continue;
+    }
+    out.push(first ? '<h3>' + inline(ln) + '</h3>' : '<p>' + inline(ln) + '</p>');
+    first = false; i++;
+  }
+  return '<div class="md">' + out.join('') + '</div>';
+}
+
+/* ---------- the pack index ---------- */
+// A pack row: [ID, Seq, Use, Text, A, B, C, Answer, Why, Source, Why A, Why B, Why C]
+
+function topicOf(id) { return Number(String(id).split('.')[0]); }
+function moduleOf(id) { var p = String(id).split('.'); return p[0] + '.' + p[1]; }
+function laneOf(id) { var t = topicOf(id); return LANE.A.indexOf(t) >= 0 ? 'A' : LANE.B.indexOf(t) >= 0 ? 'B' : ''; }
+function index() {
+  S.blocks = []; S.byId = {};
+  var cur = null;
+  S.packs.forEach(function (r) {
+    if (!cur || cur.id !== r[0]) { cur = { id: r[0], rows: {}, pos: S.blocks.length, lane: laneOf(r[0]), module: moduleOf(r[0]) }; if (S.byId[r[0]]) return; S.blocks.push(cur); S.byId[r[0]] = cur; }
+    cur.rows[Number(r[1])] = r;
+  });
+  S.blocks.forEach(function (b) {
+    var t = b.rows[0] ? b.rows[0][3] : '', head = t.split('\n')[0] || b.id, m = /:\s*(.+)$/.exec(head);
+    b.title = m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : head;
+    b.part = b.rows[0] && b.rows[0][4] === 'part';
+  });
+}
+function nextInLane(id, lane) {
+  var b = S.byId[id], start = b ? b.pos + 1 : 0;
+  for (var i = start; i < S.blocks.length; i++) if (S.blocks[i].lane === lane) return S.blocks[i];
+  return null;
+}
+function firstInLane(lane) { for (var i = 0; i < S.blocks.length; i++) if (S.blocks[i].lane === lane) return S.blocks[i]; return null; }
+function state() {
+  return S.local.state || { laneA: (firstInLane('A') || {}).id || '', stepA: '1', laneB: (firstInLane('B') || {}).id || '', stepB: '1', active: 'A', inRow: '0', lastDate: '', updated: '' };
+}
+/** The pack a lane would run next, with the question to resume at. */
+function laneNext(lane) {
+  var st = state(), id = lane === 'A' ? st.laneA : st.laneB, step = String(lane === 'A' ? st.stepA : st.stepB || '1');
+  if (!id) { var f = firstInLane(lane); return f ? { block: f, step: 1 } : null; }
+  if (step === 'done') { var n = nextInLane(id, lane); return n ? { block: n, step: 1 } : null; }
+  var b = S.byId[id];
+  if (!b) return { missing: id };
+  var s = Number(step) || 1;
+  return { block: b, step: s >= 2 && s <= 6 ? s : 1 };
+}
+function readyAhead(lane) {
+  var n = laneNext(lane); if (!n || !n.block) return 0;
+  var c = 0; for (var i = n.block.pos; i < S.blocks.length; i++) if (S.blocks[i].lane === lane) c++;
+  return c;
+}
+function prog(id) { return S.local.progress[id] || null; }
+function dueReviews() {
+  var t = today();
+  return Object.keys(S.local.progress).map(function (k) { return S.local.progress[k]; })
+    .filter(function (p) { return (p.status === 'Learned' || p.status === 'Parked') && p.nextReview && p.nextReview <= t && S.byId[p.id]; })
+    .sort(function (a, b) { return a.nextReview < b.nextReview ? -1 : a.nextReview > b.nextReview ? 1 : S.byId[a.id].pos - S.byId[b.id].pos; });
+}
+function quiz(module) { return (S.local.quizzes || []).filter(function (q) { return q.module === module; })[0] || null; }
+function moduleLabel(module) { var p = module.split('.'); return (TOPIC[p[0]] || 'Topic ' + p[0]) + ' Module ' + p[1]; }
+
+/* ---------- local writes (queued for the sheet) ---------- */
+
+function setProgress(p) {
+  p.updated = stamp();
+  S.local.progress[p.id] = p;
+  var copy = Object.assign({}, p); delete copy.notes;
+  S.outbox.progress[p.id] = copy;
+}
+function setState(patch) {
+  var st = Object.assign({}, state(), patch, { updated: stamp() });
+  var mins = avgMinutes(); if (mins) st.minutes = mins;
+  S.local.state = st;
+  S.outbox.state = st;
+}
+function setQuiz(q) {
+  q.updated = stamp();
+  S.local.quizzes = (S.local.quizzes || []).map(function (x) { return x.module === q.module ? q : x; });
+  S.outbox.quizzes[q.module] = q;
+}
+function addEvent(e) { S.outbox.events.push(e); S.log.push([e.date, e.id, e.kind, e.result, e.lane, e.note, e.eid, e.picked]); }
+function avgMinutes() {
+  var t = S.timings.slice(-10); if (t.length < 3) return '';
+  return String(Math.round(t.reduce(function (a, b) { return a + b; }, 0) / t.length * 10) / 10);
+}
+function pending() { var o = S.outbox; return o.events.length + Object.keys(o.progress).length + Object.keys(o.quizzes).length + o.notes.length + (o.state ? 1 : 0); }
+function baseProgress(b) {
+  var p = prog(b.id);
+  return p ? Object.assign({}, p) : { id: b.id, topic: TOPIC[topicOf(b.id)] || '', outcome: b.title + (b.part ? ' (part)' : ''), status: 'In progress', step: '1', learnedOn: '', rc: '0', nextReview: '', misses: '0', notes: '' };
+}
+
+/* ---------- sessions ---------- */
+// A session is a list of steps run in order: q (a question), teach, close (a finished pack), next (the what-next card), info.
+
+function packCopy(b) { var rows = {}; Object.keys(b.rows).forEach(function (k) { rows[k] = b.rows[k].slice(); }); return { id: b.id, title: b.title, part: b.part, lane: b.lane, module: b.module, rows: rows }; }
+function lessonSteps(b, step, redo) {
+  var pk = packCopy(b), out = [];
+  if (redo) {
+    out.push({ t: 'teach', pack: pk, redo: true });
+    for (var s = 2; s <= 6; s++) if (pk.rows[s]) out.push({ t: 'q', pack: pk, seq: s, kind: 'lesson', redo: true });
+    out.push({ t: 'close', pack: pk, redo: true, from: 2 });
+    return out;
+  }
+  if (step <= 1 && pk.rows[1]) out.push({ t: 'q', pack: pk, seq: 1, kind: 'pretest' });
+  out.push({ t: 'teach', pack: pk });
+  for (var q = Math.max(2, step); q <= 6; q++) if (pk.rows[q]) out.push({ t: 'q', pack: pk, seq: q, kind: 'lesson' });
+  out.push({ t: 'close', pack: pk, from: Math.max(2, step) });
+  return out;
+}
+function reviewSteps(list) {
+  var out = [];
+  list.forEach(function (p) {
+    var b = S.byId[p.id]; if (!b) return;
+    if (p.status === 'Parked') { out = out.concat(lessonSteps(b, 2, true)); return; }
+    var seq = 7 + Math.min(2, Number(p.rc) || 0);
+    if (b.rows[seq]) out.push({ t: 'q', pack: packCopy(b), seq: seq, kind: 'review' });
+  });
+  return out;
+}
+function begin(mode) {
+  var steps = [], lane = 'A', note = '';
+  if (mode === 'start' || mode === 'reviews') steps = reviewSteps(mode === 'start' ? dueReviews().slice(0, 3) : dueReviews());
+  if (mode === 'start' || mode === 'lesson' || mode === 'switch') {
+    lane = mode === 'switch' ? 'B' : 'A';
+    var n = laneNext(lane);
+    if (n && n.block) steps = steps.concat(lessonSteps(n.block, n.step));
+    else note = lane === 'A' ? 'The next Lane A pack is not built yet. The nightly builder adds it.' : 'No Lane B pack is built yet.';
+  }
+  if (note) steps.push({ t: 'info', text: note });
+  if (!steps.length) { toast('Nothing due right now.'); return; }
+  steps.push({ t: 'next' });
+  S.sess = { steps: steps, i: 0, lane: lane, answers: [], startedAt: Date.now(), packStart: {}, closed: [] };
+  if (lane !== state().active) setState({ active: lane });
+  S.flagOpen = false;
+  persist(); render(); window.scrollTo(0, 0);
+}
+function step() { return S.sess ? S.sess.steps[S.sess.i] : null; }
+function answerOf(st) { return S.sess.answers.filter(function (a) { return a.pack === st.pack.id && a.seq === st.seq && a.redo === !!st.redo; })[0]; }
+function pick(letter) {
+  var st = step(); if (!st || st.t !== 'q' || answerOf(st)) return;
+  var r = st.pack.rows[st.seq], ok = letter === r[7];
+  if (!S.sess.packStart[st.pack.id]) S.sess.packStart[st.pack.id] = Date.now();
+  var a = { pack: st.pack.id, seq: st.seq, kind: st.kind, picked: letter, ok: ok, redo: !!st.redo, lane: st.pack.lane, eid: eid(), date: today() };
+  S.sess.answers.push(a);
+  if (st.kind === 'review') commitReview(st, a);
+  persist(); render();
+}
+function eventOf(a) { return { eid: a.eid, date: a.date, id: a.pack, kind: a.kind, result: a.ok ? 'correct' : 'wrong', lane: a.lane, note: 'Seq ' + a.seq + (a.redo ? ' re-ask' : ''), picked: a.picked }; }
+function commitReview(st, a) {
+  a.committed = true;
+  addEvent(eventOf(a));
+  var p = baseProgress(S.byId[st.pack.id] || st.pack), t = today(), rc = Number(p.rc) || 0;
+  if (a.ok) {
+    rc += 1;
+    if (rc >= 3) { p.status = 'Mastered'; p.nextReview = ''; } else p.nextReview = addDays(t, rc === 1 ? 7 : 21);
+  } else { rc = 0; p.nextReview = addDays(t, 2); p.misses = String((Number(p.misses) || 0) + 1); }
+  p.rc = String(rc);
+  setProgress(p);
+}
+/** Commits a pack's uncommitted answers to the log; returns them. */
+function commitAnswers(packId, redo) {
+  var list = S.sess.answers.filter(function (a) { return a.pack === packId && a.redo === !!redo && !a.committed; });
+  list.forEach(function (a) { a.committed = true; addEvent(eventOf(a)); });
+  return list;
+}
+/** Seq 2 to 6 results for a pack: this run's answers, then earlier ones from the log for questions answered before a stop. */
+function scoreOf(st) {
+  var res = {};
+  for (var s = st.from; s <= 6; s++) { var a = S.sess.answers.filter(function (x) { return x.pack === st.pack.id && x.seq === s && x.redo === !!st.redo; })[0]; if (a) res[s] = a.ok; }
+  if (!st.redo && st.from > 2) {
+    for (var q = 2; q < st.from; q++) {
+      for (var i = S.log.length - 1; i >= 0; i--) { var r = S.log[i]; if (r[1] === st.pack.id && r[2] === 'lesson' && r[5] === 'Seq ' + q) { res[q] = r[3] === 'correct'; break; } }
+    }
+  }
+  var keys = Object.keys(res);
+  return { right: keys.filter(function (k) { return res[k]; }).length, of: keys.length, wrong: keys.filter(function (k) { return !res[k]; }).length };
+}
+function closePack(st) {
+  if (S.sess.closed.indexOf(st.pack.id + (st.redo ? ':r' : '')) >= 0) return;
+  S.sess.closed.push(st.pack.id + (st.redo ? ':r' : ''));
+  var mine = commitAnswers(st.pack.id, st.redo), sc = scoreOf(st), t = today();
+  var b = S.byId[st.pack.id] || st.pack, p = baseProgress(b);
+  var newWrong = mine.filter(function (a) { return a.seq >= 2 && !a.ok; }).length;
+  p.misses = String((Number(p.misses) || 0) + newWrong);
+  p.status = sc.right >= 3 ? 'Learned' : 'Parked';
+  p.rc = '0'; p.nextReview = addDays(t, 2); p.step = '6';
+  if (!p.learnedOn) p.learnedOn = t;
+  setProgress(p);
+  st.result = { right: sc.right, of: sc.of, status: p.status };
+  if (!st.redo) {
+    var started = S.sess.packStart[st.pack.id];
+    if (started) { var mins = (Date.now() - started) / 60000; if (mins > 1 && mins < 90) S.timings.push(Math.round(mins * 10) / 10); }
+    var lane = st.pack.lane, nx = nextInLane(st.pack.id, lane), st0 = state(), patch = {};
+    if (lane === 'A') { patch.laneA = nx ? nx.id : st.pack.id; patch.stepA = nx ? '1' : 'done'; } else { patch.laneB = nx ? nx.id : st.pack.id; patch.stepB = nx ? '1' : 'done'; }
+    patch.inRow = String(st0.active === lane ? (Number(st0.inRow) || 0) + 1 : 1);
+    patch.lastDate = t;
+    setState(patch);
+    var qz = quiz(st.pack.module);
+    if (nx && nx.module !== st.pack.module) {
+      if (qz && qz.status !== 'Cleared' && qz.status !== 'Ready') setQuiz(Object.assign({}, qz, { status: 'Ready' }));
+      st.moduleDone = st.pack.module;
+    } else if (qz && qz.status === 'Not started') setQuiz(Object.assign({}, qz, { status: 'Lessons in progress' }));
+  } else setState({ lastDate: t });
+}
+function advance() {
+  var st = step(); if (!st) return;
+  S.flagOpen = false;
+  S.sess.i = Math.min(S.sess.i + 1, S.sess.steps.length - 1);
+  var nx = step();
+  if (nx.t === 'close') closePack(nx);
+  persist(); render(); window.scrollTo(0, 0);
+  if (nx.t === 'close' || nx.t === 'next') sync();
+}
+function nextUnanswered(packId) {
+  for (var s = 1; s <= 6; s++) {
+    var a = S.sess.answers.filter(function (x) { return x.pack === packId && x.seq === s && !x.redo; })[0];
+    var stp = S.sess.steps.filter(function (x) { return x.t === 'q' && x.pack.id === packId && x.seq === s && !x.redo; })[0];
+    if (stp && !a) return s;
+  }
+  return 0;
+}
+function stop() {
+  var st = step(); if (!S.sess) return;
+  var msg = 'Saved. Start picks up from here.';
+  var cur = st && (st.t === 'q' || st.t === 'teach') ? st : null;
+  // Any pack touched in this session that has not closed: commit its answers and mark where to resume.
+  var touched = {};
+  S.sess.answers.forEach(function (a) { if (!a.committed) touched[a.pack + (a.redo ? ':r' : '')] = a; });
+  if (cur && cur.kind !== 'review' && !cur.redo) touched[cur.pack.id] = touched[cur.pack.id] || { pack: cur.pack.id, redo: false };
+  Object.keys(touched).forEach(function (k) {
+    var a = touched[k], redo = /:r$/.test(k), id = a.pack;
+    if (redo) { commitAnswers(id, true); return; } // a parked pack being re-asked stays parked and due
+    var b = S.byId[id]; if (!b) { commitAnswers(id, false); return; }
+    var n = nextUnanswered(id), p = baseProgress(b);
+    if (n) commitAnswers(id, false);
+    if (!n) { // every question is answered: close the pack instead of asking the last one again
+      var cs = S.sess.steps.filter(function (x) { return x.t === 'close' && x.pack.id === id && !x.redo; })[0];
+      if (cs) { closePack(cs); msg = 'Saved. ' + id + ' is ' + cs.result.status.toLowerCase() + ' (' + cs.result.right + ' of ' + cs.result.of + ').'; }
+      return;
+    }
+    if (S.sess.answers.some(function (x) { return x.pack === id && !x.redo; })) {
+      p.status = p.status === 'Learned' || p.status === 'Mastered' || p.status === 'Parked' ? p.status : 'In progress';
+      p.step = String(n);
+      setProgress(p);
+      var patch = {}; if (b.lane === 'A') { patch.laneA = id; patch.stepA = String(n); } else { patch.laneB = id; patch.stepB = String(n); }
+      patch.lastDate = today();
+      setState(patch);
+      msg = 'Saved at question ' + n + ' of 6. Start picks up there.';
+    }
+  });
+  S.sess = null; S.flagOpen = false;
+  persist(); toast(msg); render(); sync();
+}
+function choose(what) {
+  if (what === 'done') {
+    var nxt = Object.keys(S.local.progress).map(function (k) { return S.local.progress[k].nextReview; }).filter(Boolean).sort()[0];
+    var closed = S.sess ? S.sess.closed.length : 0;
+    S.sess = null;
+    if (state().active !== 'A') setState({ active: 'A' });
+    persist();
+    toast((closed ? 'Saved.' : 'Nothing new to save.') + (nxt ? ' Next review due ' + nice(nxt) + '.' : ''));
+    render(); sync(); return;
+  }
+  S.sess = null;
+  begin(what === 'another' ? 'lesson' : what === 'switch' ? 'switch' : 'reviews');
+}
+function flag(text) {
+  var st = step(); if (!st || st.t !== 'q' || !text.trim()) return;
+  S.outbox.notes.push({ id: st.pack.id, text: 'Seq ' + st.seq + ': ' + text.trim() });
+  S.flagOpen = false; persist(); toast('Flagged for the builder.'); render();
+}
+
+/* ---------- talking to the sheet ---------- */
+
+function call(action, extra) {
+  var body = Object.assign({ key: S.conn.key, action: action }, extra || {});
+  // Sent as text/plain so the browser makes no preflight request, which an Apps Script web app cannot answer.
+  var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 45000);
+  return fetch(S.conn.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', signal: ctl.signal })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { if (!j.ok) { var e = new Error(j.error || 'The sheet refused the request'); e.auth = !!j.auth; e.fromSheet = true; throw e; } return j.data; })
+    .finally(function () { clearTimeout(timer); });
+}
+function device() { var u = navigator.userAgent || ''; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : 'Browser'; }
+function took(d, sent) {
+  var jobs = [];
+  if (d.tz) S.local.tz = d.tz;
+  if (d.packs) { S.packs = d.packs; S.cheat = d.cheat || []; index(); jobs.push(idb.set('packs', S.packs), idb.set('cheat', S.cheat)); S.local.packsHash = d.packsHash; }
+  if (sent) {
+    // Drop exactly what was sent; anything queued while the request was out stays queued.
+    var gone = {}; sent.events.forEach(function (e) { gone[e.eid] = 1; });
+    S.outbox.events = S.outbox.events.filter(function (e) { return !gone[e.eid]; });
+    Object.keys(sent.progress).forEach(function (k) { if (S.outbox.progress[k] && S.outbox.progress[k].updated === sent.progress[k].updated) delete S.outbox.progress[k]; });
+    Object.keys(sent.quizzes).forEach(function (k) { if (S.outbox.quizzes[k] && S.outbox.quizzes[k].updated === sent.quizzes[k].updated) delete S.outbox.quizzes[k]; });
+    if (S.outbox.state && sent.state && S.outbox.state.updated === sent.state.updated) S.outbox.state = null;
+    S.outbox.notes = S.outbox.notes.slice(sent.notes.length);
+  }
+  var pr = {}; (d.progress || []).forEach(function (p) { pr[p.id] = p; });
+  Object.keys(S.outbox.progress).forEach(function (k) { pr[k] = Object.assign({}, pr[k] || {}, S.outbox.progress[k]); });
+  S.local.progress = pr;
+  var qz = (d.quizzes || []).map(function (q) { return S.outbox.quizzes[q.module] || q; });
+  S.local.quizzes = qz;
+  var ss = d.state || {};
+  S.local.serverState = ss.labels || {};
+  if (S.outbox.state) S.local.state = S.outbox.state;
+  else if (ss.laneA || ss.laneB) S.local.state = { laneA: ss.laneA, stepA: ss.stepA, laneB: ss.laneB, stepB: ss.stepB, active: ss.active, inRow: ss.inRow, lastDate: ss.lastDate, updated: ss.updated };
+  var seen = {}; S.log = (d.log || []).slice();
+  S.log.forEach(function (r) { if (r[6]) seen[r[6]] = 1; });
+  S.outbox.events.forEach(function (e) { if (!seen[e.eid]) S.log.push([e.date, e.id, e.kind, e.result, e.lane, e.note, e.eid, e.picked]); });
+  jobs.push(idb.set('log', S.log));
+  S.local.lastPull = stamp();
+  S.err = '';
+  var p = parts(); S.at = p.hour + ':' + p.minute;
+  persist();
+  return Promise.all(jobs);
+}
+function sync() {
+  if (!S.conn || S.demo || S.busy) return Promise.resolve();
+  if (navigator.onLine === false) { S.err = 'Offline. Everything works; changes sync later.'; render(); return Promise.resolve(); }
+  S.busy = true; render();
+  var sent = null, req;
+  if (pending()) {
+    sent = JSON.parse(JSON.stringify(S.outbox));
+    req = call('push', { device: device(), packsHash: S.packs.length ? S.local.packsHash : '', events: sent.events, progress: Object.keys(sent.progress).map(function (k) { return sent.progress[k]; }),
+      quizzes: Object.keys(sent.quizzes).map(function (k) { return sent.quizzes[k]; }), notes: sent.notes, state: sent.state });
+  } else req = call('pull', { packsHash: S.packs.length ? S.local.packsHash : '' });
+  return req.then(function (d) { return took(d, sent); })
+    .catch(function (e) { S.err = e.auth ? 'The connection code was refused. Check Settings.' : e.fromSheet ? 'The sheet is busy. It will sync next time.' : 'Offline. Everything works; changes sync later.'; })
+    .then(function () { S.busy = false; render(); });
+}
+
+/* ---------- views ---------- */
+
+function toast(t) { S.toast = t; render(); clearTimeout(toast.t); toast.t = setTimeout(function () { S.toast = ''; render(); }, 3200); }
+function syncLabel() {
+  if (S.demo) return 'Sample data';
+  if (!S.conn) return 'Not connected';
+  if (S.busy) return 'Syncing…';
+  var n = pending();
+  if (S.err) return n ? n + ' to sync' : 'Offline';
+  return (n ? n + ' to sync · ' : '') + (S.at ? 'Synced ' + S.at : 'Sync');
+}
+function viewToday() {
+  var h = [], due = dueReviews(), nA = laneNext('A'), nB = laneNext('B');
+  (S.local.quizzes || []).filter(function (q) { return q.status === 'Ready' || q.status === 'Retake'; }).forEach(function (q) {
+    h.push('<div class="banner">' + esc(moduleLabel(q.module)) + ' quiz is ' + (q.status === 'Retake' ? 'up for a retake' : 'ready') + ' in the Practice tool' + (q.bank ? ' (' + esc(q.bank) + ' questions)' : '') + '. <button class="tbtn" data-a="quiz" data-m="' + esc(q.module) + '">Enter score</button></div>');
+  });
+  if (!S.blocks.length) {
+    h.push('<section class="sec"><h2>Start</h2><div class="pad"><p>No packs on this device yet.</p><p class="hint">' + (S.conn ? 'Connect once with signal to download them.' : 'Add the connection code under Settings, or try the sample data.') + '</p>'
+      + '<div class="actions"><button class="btn primary" data-a="tab" data-t="settings">Settings</button></div></div></section>');
+    return h.join('');
+  }
+  var lesson = nA && nA.block ? nA.block : null;
+  var sub = [];
+  if (due.length) sub.push(Math.min(3, due.length) + ' review' + (Math.min(3, due.length) > 1 ? 's' : '') + (due.length > 3 ? ' of ' + due.length + ' due' : ''));
+  if (lesson) sub.push((nA.step > 1 ? 'resume ' : '') + lesson.id + ' · ' + lesson.title + (nA.step > 1 ? ' at question ' + nA.step : ''));
+  h.push('<section class="sec"><h2>Next session</h2><div class="pad">'
+    + (lesson ? '<p class="big">' + esc(lesson.id) + '</p><p><b>' + esc(TOPIC[topicOf(lesson.id)] || '') + '</b> · ' + esc(lesson.title) + (lesson.part ? ' (part)' : '') + '</p>' : '<p>The next Lane A pack is not built yet.</p>')
+    + '<p class="hint">' + esc(sub.join(' then ')) + '</p>'
+    + '<button class="btn primary wide" data-a="begin" data-m="start"' + (!lesson && !due.length ? ' disabled' : '') + '>Start</button>'
+    + '<div class="actions">'
+    + (due.length ? '<button class="tbtn" data-a="begin" data-m="reviews">Reviews only (' + due.length + ')</button>' : '')
+    + (nB && nB.block ? '<button class="tbtn" data-a="begin" data-m="switch">Switch lane: ' + esc(nB.block.id) + ' ' + esc(TOPIC[topicOf(nB.block.id)] || '') + '</button>' : '')
+    + '</div></div></section>');
+  var recent = S.log.slice(-1)[0];
+  h.push('<section class="sec"><h2>Ready on this device</h2><div class="stats">'
+    + '<div><p class="big">' + readyAhead('A') + '</p><p class="hint">Lane A packs ahead</p></div>'
+    + '<div><p class="big">' + readyAhead('B') + '</p><p class="hint">Lane B packs ahead</p></div>'
+    + '</div><div class="row"><span class="ttl hint">Works offline. ' + (recent ? 'Last answer ' + esc(nice(recent[0])) + '.' : '') + '</span></div></section>');
+  return h.join('');
+}
+function viewQuestion(st) {
+  var r = st.pack.rows[st.seq], a = answerOf(st), h = [];
+  var head = st.kind === 'review' ? st.pack.id + ' · review' : st.pack.id + ' · question ' + st.seq + ' of 6' + (st.redo ? ' · re-ask' : '');
+  h.push('<p class="qhead">' + esc(head) + '</p>');
+  if (st.kind === 'pretest' && !a) h.push('<p class="hint">Pretest: a guess is fine. The lesson comes right after.</p>');
+  h.push('<p class="stem">' + esc(r[3]) + '</p><div class="opts">');
+  LETTERS.forEach(function (L, i) {
+    var cls = 'opt', why = '';
+    if (a) { if (L === r[7]) cls += ' right'; if (L === a.picked) cls += ' picked'; why = r[10 + i]; }
+    var tag = a ? (L === r[7] ? '<span class="tagl">Answer</span>' : '') + (L === a.picked && L !== r[7] ? '<span class="tagl">Your pick</span>' : '') + (L === a.picked && L === r[7] ? '<span class="tagl">Your pick</span>' : '') : '';
+    h.push('<button class="' + cls + '" data-a="pick" data-l="' + L + '"' + (a ? ' disabled' : '') + '><span class="l">' + L + '</span><span class="t">' + esc(r[4 + i]) + tag
+      + (why ? '<span class="why">' + esc(why) + '</span>' : '') + '</span></button>');
+  });
+  h.push('</div>');
+  if (a) {
+    h.push('<p class="verdict ' + (a.ok ? 'ok' : 'no') + '">' + (a.ok ? 'Correct.' : 'Not that one. The answer is ' + esc(r[7]) + '.') + '</p>');
+    h.push('<p class="explain">' + esc(r[8] || 'No explanation is stored for this question yet. Flag it so the builder adds one.') + '</p>');
+    h.push('<button class="btn primary wide" data-a="advance">Next</button>');
+    if (S.flagOpen) h.push('<div><label for="flagText">What is wrong with this question?</label><textarea id="flagText" placeholder="Vague, not taught, wording is off…"></textarea><div class="actions"><button class="btn" data-a="flagsave">Flag it</button><button class="tbtn muted" data-a="flagcancel">Cancel</button></div></div>');
+  }
+  h.push('<div class="stopbar"><button class="tbtn muted" data-a="stop">Stop for now</button>' + (a && !S.flagOpen ? '<button class="tbtn muted" data-a="flag">Flag this question</button>' : '') + '</div>');
+  return h.join('');
+}
+function viewTeach(st) {
+  var r = st.pack.rows[0];
+  return '<p class="qhead">' + esc(st.pack.id) + (st.redo ? ' · teach card again before the re-ask' : ' · teach card') + '</p>'
+    + '<div class="card">' + md(r ? r[3] : 'No teach card stored.') + '</div>'
+    + (r && r[9] ? '<p class="hint">Source: ' + esc(r[9]) + '</p>' : '')
+    + '<button class="btn primary wide" data-a="advance">Questions</button>'
+    + '<div class="stopbar"><button class="tbtn muted" data-a="stop">Stop for now</button></div>';
+}
+function viewClose(st) {
+  var h = [], res = st.result || { right: 0, of: 0, status: '' };
+  h.push('<p class="qhead">' + esc(st.pack.id) + ' · done</p>');
+  h.push('<p class="big">' + res.right + ' of ' + res.of + '</p><p>' + (res.status === 'Learned' ? 'Saved as learned. First review in 2 days.' : 'Saved as parked. The teach card and these questions come back in 2 days.') + '</p>');
+  if (st.pack.rows[10]) h.push('<div class="card">' + md(st.pack.rows[10][3]) + '</div>');
+  if (st.moduleDone) {
+    var q = quiz(st.moduleDone);
+    h.push('<div class="banner">' + esc(moduleLabel(st.moduleDone)) + ' lessons are done. Take the ' + esc(moduleLabel(st.moduleDone)) + ' quiz in the Practice tool' + (q && q.bank ? ' (' + esc(q.bank) + ' questions)' : '') + ', in one sitting or in parts, then enter the score under Progress.</div>');
+  }
+  h.push('<button class="btn primary wide" data-a="advance">Continue</button>');
+  return h.join('');
+}
+function viewNext() {
+  var nA = laneNext('A'), nB = laneNext('B'), due = dueReviews(), h = ['<h2 class="big">Lesson saved. What next?</h2><div class="choice">'];
+  if (nA && nA.block) h.push('<button class="btn primary" data-a="choose" data-c="another">Another lesson<small>' + esc(nA.block.id + ' · ' + nA.block.title) + '</small></button>');
+  else h.push('<button class="btn" disabled>Another lesson<small>The next Lane A pack is not built yet</small></button>');
+  if (nB && nB.block) h.push('<button class="btn" data-a="choose" data-c="switch">Switch lane<small>' + esc(nB.block.id + ' · ' + (TOPIC[topicOf(nB.block.id)] || '') + ' · ' + nB.block.title) + '</small></button>');
+  if (due.length) h.push('<button class="btn" data-a="choose" data-c="reviews">Reviews only<small>' + due.length + ' due</small></button>');
+  h.push('<button class="btn" data-a="choose" data-c="done">Done for today</button></div>');
+  return h.join('');
+}
+function viewSession() {
+  var st = step();
+  if (!st) { S.sess = null; return viewToday(); }
+  if (st.t === 'q') return viewQuestion(st);
+  if (st.t === 'teach') return viewTeach(st);
+  if (st.t === 'close') return viewClose(st);
+  if (st.t === 'info') return '<p>' + esc(st.text) + '</p><button class="btn primary wide" data-a="advance">Continue</button>';
+  return viewNext();
+}
+function viewCheat() {
+  var q = S.cheatQ.toLowerCase(), groups = {}, order = [];
+  S.cheat.forEach(function (r) {
+    var hay = r.join(' ').toLowerCase();
+    if (q && hay.indexOf(q) < 0) return;
+    if (!groups[r[0]]) { groups[r[0]] = []; order.push(r[0]); }
+    groups[r[0]].push(r);
+  });
+  order.sort(function (a, b) { return (S.byId[a] ? S.byId[a].pos : 1e9) - (S.byId[b] ? S.byId[b].pos : 1e9); });
+  var h = ['<div><label for="cheatQ">Search the cheat sheets (an ID such as 4.2 works too)</label><input id="cheatQ" type="search" autocomplete="off" value="' + esc(S.cheatQ) + '"></div>'];
+  if (!order.length) h.push('<p class="hint">' + (S.cheat.length ? 'Nothing matches.' : 'No cheat sheets on this device yet.') + '</p>');
+  order.slice(0, 60).forEach(function (id) {
+    var b = S.byId[id];
+    h.push('<section class="sec"><h2>' + esc(id + (b ? ' · ' + b.title : '')) + '</h2><div class="pad md"><div class="tablewrap"><table><thead><tr><th>Group</th><th>Item</th><th>What to remember</th></tr></thead><tbody>'
+      + groups[id].map(function (r) { return '<tr><td>' + inline(r[1]) + '</td><td>' + inline(r[2]) + '</td><td>' + inline(r[3]) + '</td></tr>'; }).join('') + '</tbody></table></div></div></section>');
+  });
+  if (order.length > 60) h.push('<p class="hint">Showing 60 of ' + order.length + ' packs. Narrow the search.</p>');
+  return h.join('');
+}
+function stats() {
+  var t = today(), ws = weekStart(t), from28 = addDays(t, -28), days = {}, rv = 0, rc = 0;
+  S.log.forEach(function (r) {
+    if (r[0] >= ws && r[0] <= t) days[r[0]] = 1;
+    if (r[2] === 'review' && r[0] >= from28) { rv++; if (r[3] === 'correct') rc++; }
+  });
+  var pr = Object.keys(S.local.progress).map(function (k) { return S.local.progress[k]; });
+  var whole = function (p) { return !/\(part\)\s*$/.test(p.outcome || ''); };
+  var qz = S.local.quizzes || [], cleared = qz.filter(function (q) { return q.status === 'Cleared'; });
+  return {
+    days: Object.keys(days).length, rv: rv, rc: rc,
+    learned: pr.filter(function (p) { return (p.status === 'Learned' || p.status === 'Mastered') && whole(p); }).length,
+    mastered: pr.filter(function (p) { return p.status === 'Mastered' && whole(p); }).length,
+    parked: pr.filter(function (p) { return p.status === 'Parked'; }).length,
+    due: dueReviews().length,
+    modules: cleared.length, listed: qz.length,
+    bank: cleared.reduce(function (a, q) { return a + (Number(q.bank) || 0); }, 0), bankListed: qz.reduce(function (a, q) { return a + (Number(q.bank) || 0); }, 0),
+    total: S.local.serverState['Total outcomes'] || ''
+  };
+}
+function viewProgress() {
+  var s = stats(), h = [];
+  h.push('<section class="sec"><h2>Practice tool</h2><div class="stats">'
+    + '<div><p class="big">' + s.modules + '<span class="hint"> / ' + s.listed + '</span></p><p class="hint">Module quizzes cleared</p></div>'
+    + '<div><p class="big">' + s.bank + '<span class="hint"> / ' + s.bankListed + '</span></p><p class="hint">Bank questions cleared of those listed</p></div></div></section>');
+  h.push('<section class="sec"><h2>Lessons</h2><div class="stats">'
+    + '<div><p class="big">' + s.days + '</p><p class="hint">Days touched this week</p></div>'
+    + '<div><p class="big">' + (s.rv ? Math.round(s.rc / s.rv * 100) + '%' : 'n/a') + '</p><p class="hint">Review hit rate, 28 days (' + s.rc + ' of ' + s.rv + (s.rv && s.rv < 10 ? ', few items' : '') + ')</p></div>'
+    + '<div><p class="big">' + s.learned + (s.total ? '<span class="hint"> / ' + esc(s.total) + '</span>' : '') + '</p><p class="hint">Outcomes learned (' + s.mastered + ' mastered)</p></div>'
+    + '<div><p class="big">' + s.due + '</p><p class="hint">Reviews due · ' + s.parked + ' parked</p></div></div></section>');
+  var mod = laneNext('A') && laneNext('A').block ? laneNext('A').block.module : '';
+  h.push('<section class="sec"><h2>Module quizzes</h2>');
+  (S.local.quizzes || []).forEach(function (q) {
+    var open = S.openQuiz === q.module, cls = q.status === 'Cleared' ? 'ok' : (q.status === 'Ready' || q.status === 'Retake') ? 'attn' : '';
+    h.push('<div class="row"><button class="tbtn ttl" style="text-decoration:none;text-align:left;justify-content:flex-start" data-a="quiz" data-m="' + esc(q.module) + '">' + esc(q.module + ' · ' + (q.name || moduleLabel(q.module))) + '</button><span class="meta ' + cls + '">' + esc(q.status) + (q.score ? ' · ' + esc(q.score) + '%' : '') + '</span></div>');
+    if (open) {
+      h.push('<div class="pad" style="border-top:1px solid var(--line)"><label for="qCorrect">Correct answers' + (q.bank ? ' out of ' + esc(q.bank) : '') + '</label>'
+        + '<div class="actions" style="flex-wrap:nowrap"><input id="qCorrect" type="number" inputmode="numeric" min="0" style="max-width:120px"> <span>of</span> <input id="qTotal" type="number" inputmode="numeric" min="1" style="max-width:120px" value="' + esc(q.bank) + '"></div>'
+        + '<div class="actions"><button class="btn primary" data-a="qsave" data-m="' + esc(q.module) + '">Save score</button><button class="tbtn muted" data-a="quiz" data-m="">Cancel</button>'
+        + (q.module === mod && q.status !== 'Ready' && q.status !== 'Cleared' ? '<button class="tbtn" data-a="skip" data-m="' + esc(q.module) + '">Skip its lessons and take the quiz</button>' : '') + '</div>'
+        + '<p class="hint">70% or higher clears the module. For the questions you missed, tell your tutor which concepts they were so those packs come back for review.</p>'
+        + (q.attempted ? '<p class="hint">Last attempt ' + esc(nice(q.attempted)) + (q.correct ? ': ' + esc(q.correct) + ' correct' : '') + '.</p>' : '') + '</div>');
+    }
+  });
+  if (!(S.local.quizzes || []).length) h.push('<div class="pad hint">No modules listed yet.</div>');
+  h.push('</section>');
+  return h.join('');
+}
+function viewSettings() {
+  var h = [];
+  h.push('<section class="sec"><h2>Connection</h2><div class="pad">'
+    + '<label for="connText">Connection code (the sheet script\'s web app URL, then #, then the key)</label>'
+    + '<input id="connText" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" value="' + (S.conn ? esc(S.conn.url + '#' + S.conn.key) : '') + '">'
+    + '<div class="actions"><button class="btn primary" data-a="connsave">Save</button>' + (S.conn ? '<button class="btn" data-a="syncnow">Sync now</button><button class="tbtn muted" data-a="forget">Forget this device</button>' : '<button class="tbtn" data-a="demo">Try with sample data</button>') + '</div>'
+    + (S.err ? '<p class="hint">' + esc(S.err) + '</p>' : '')
+    + '<p class="hint">' + pending() + ' change' + (pending() === 1 ? '' : 's') + ' waiting to sync. Last sync ' + esc(S.local.lastPull || 'never') + '. Packs on this device: ' + S.blocks.length + '.</p>'
+    + '</div></section>');
+  h.push('<section class="sec"><h2>About</h2><div class="pad"><p class="hint">CFA Review ' + VERSION + '. Lessons run from the copy on this device, so they work with no signal. The sheet gets your answers the next time the app opens with signal; the nightly pack builder reads them and writes new packs, which arrive the same way.</p></div></section>');
+  return h.join('');
+}
+function render() {
+  var root = document.getElementById('app'), h = [];
+  var inSess = !!S.sess;
+  h.push('<header class="top"><h1>' + (inSess ? 'Session' : 'CFA Review') + '</h1><button class="sync' + (S.err ? ' err' : '') + '" data-a="syncnow">' + esc(syncLabel()) + '</button></header>');
+  if (!inSess) h.push('<nav class="tabs">' + [['today', 'Today'], ['cheat', 'Cheat sheets'], ['progress', 'Progress'], ['settings', 'Settings']].map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '" aria-pressed="' + (S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</nav>');
+  h.push('<main>' + (!S.ready ? '<p class="hint">Loading…</p>' : inSess ? viewSession() : S.tab === 'cheat' ? viewCheat() : S.tab === 'progress' ? viewProgress() : S.tab === 'settings' ? viewSettings() : viewToday()) + '</main>');
+  if (S.toast) h.push('<div class="toast" role="status">' + esc(S.toast) + '</div>');
+  var focus = document.activeElement && document.activeElement.id, val = focus === 'cheatQ' ? document.activeElement.selectionStart : null;
+  root.innerHTML = h.join('');
+  if (focus === 'cheatQ') { var el = document.getElementById('cheatQ'); if (el) { el.focus(); try { el.setSelectionRange(val, val); } catch (e) {} } }
+}
+
+/* ---------- events ---------- */
+
+document.addEventListener('click', function (ev) {
+  var t = ev.target.closest('[data-a]'); if (!t || t.disabled) return;
+  var a = t.getAttribute('data-a');
+  if (a === 'tab') { S.tab = t.getAttribute('data-t'); render(); }
+  else if (a === 'begin') begin(t.getAttribute('data-m'));
+  else if (a === 'pick') pick(t.getAttribute('data-l'));
+  else if (a === 'advance') advance();
+  else if (a === 'stop') stop();
+  else if (a === 'choose') choose(t.getAttribute('data-c'));
+  else if (a === 'flag') { S.flagOpen = true; render(); var f = document.getElementById('flagText'); if (f) f.focus(); }
+  else if (a === 'flagcancel') { S.flagOpen = false; render(); }
+  else if (a === 'flagsave') flag((document.getElementById('flagText') || {}).value || '');
+  else if (a === 'syncnow') { if (S.conn) sync(); else { S.tab = 'settings'; render(); } }
+  else if (a === 'quiz') { S.tab = 'progress'; S.openQuiz = S.openQuiz === t.getAttribute('data-m') ? '' : t.getAttribute('data-m'); render(); }
+  else if (a === 'qsave') {
+    var m = t.getAttribute('data-m'), c = Number((document.getElementById('qCorrect') || {}).value), n = Number((document.getElementById('qTotal') || {}).value), q = quiz(m);
+    if (!q || !(n > 0) || !(c >= 0) || c > n || Math.floor(c) !== c) { toast('Enter the number correct and the number of questions.'); return; }
+    var pct = Math.round(c / n * 100);
+    setQuiz(Object.assign({}, q, { status: pct >= 70 ? 'Cleared' : 'Retake', score: String(pct), correct: String(c), attempted: today() }));
+    S.openQuiz = ''; persist(); toast(pct >= 70 ? 'Cleared at ' + pct + '%.' : pct + '%. Marked for a retake.'); sync();
+  }
+  else if (a === 'skip') {
+    var mod = t.getAttribute('data-m'), qq = quiz(mod), last = null;
+    S.blocks.forEach(function (b) { if (b.module === mod) last = b; });
+    if (!qq || !last) return;
+    var nx = nextInLane(last.id, last.lane);
+    setQuiz(Object.assign({}, qq, { status: 'Ready' }));
+    setState(last.lane === 'A' ? { laneA: nx ? nx.id : last.id, stepA: nx ? '1' : 'done' } : { laneB: nx ? nx.id : last.id, stepB: nx ? '1' : 'done' });
+    S.openQuiz = ''; persist(); toast(moduleLabel(mod) + ' is ready to quiz. Lessons move on to the next module.'); sync();
+  }
+  else if (a === 'connsave') {
+    var raw = ((document.getElementById('connText') || {}).value || '').trim(), i = raw.lastIndexOf('#');
+    if (i < 0 || !/^https:\/\/script\.google(usercontent)?\.com\//.test(raw.slice(0, i)) || raw.length - i < 17) { toast('That does not look like a connection code.'); return; }
+    if (S.demo) { S.demo = false; S.packs = []; S.cheat = []; S.log = []; index(); S.local = { progress: {}, state: null, quizzes: [], packsHash: '', lastPull: '', serverState: {} }; }
+    S.conn = { url: raw.slice(0, i), key: raw.slice(i + 1) }; save('cfa.conn', S.conn); S.err = ''; toast('Saved. Syncing…'); sync();
+  }
+  else if (a === 'forget') {
+    if (pending() && !confirm(pending() + ' changes have not reached the sheet yet. Forget them?')) return;
+    ['cfa.conn', 'cfa.local', 'cfa.outbox', 'cfa.sess', 'cfa.timings'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
+    idb.clear(); location.reload();
+  }
+  else if (a === 'demo') startDemo();
+});
+document.addEventListener('input', function (ev) { if (ev.target.id === 'cheatQ') { S.cheatQ = ev.target.value; render(); } });
+document.addEventListener('keydown', function (ev) {
+  if (!S.sess || /INPUT|TEXTAREA/.test((ev.target || {}).tagName || '')) return;
+  var st = step(); if (!st) return;
+  var k = ev.key.toUpperCase();
+  if (st.t === 'q' && !answerOf(st) && LETTERS.indexOf(k) >= 0) pick(k);
+  else if (ev.key === 'Enter' && (st.t !== 'q' || answerOf(st))) advance();
+});
+window.addEventListener('online', function () { S.err = ''; sync(); });
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState !== 'visible' || !S.conn) return;
+  var stale = !S.local.lastPull || (Date.now() - Date.parse(S.local.lastPull.slice(0, 19).replace(' ', 'T') + '+08:00')) > 30 * 60000;
+  if (pending() || stale) sync();
+});
+
+/* ---------- sample data (invented, for trying the app without a sheet) ---------- */
+
+function startDemo() {
+  S.demo = true;
+  function q(id, seq, use, stem, a, b, c, ans, why, w) { return [id, String(seq), use, stem, a, b, c, ans, why, 'sample', w ? w[0] : '', w ? w[1] : '', w ? w[2] : '']; }
+  var teach = 'Sample 4.1.1: the tea service sequence\n\n- Four steps, in order: warm the pot; measure the leaves; steep; pour.\n- Steeping time depends on the leaf: green 2 minutes, black 4 minutes.\n- A cup is poured only after steeping ends.\n- This is invented sample content for trying the app.';
+  S.packs = [
+    q('4.1.1', 0, 'teach', teach, 'final', '', '', '', '', null),
+    q('4.1.1', 1, 'lesson', 'Which step comes first?', 'Steep', 'Warm the pot', 'Pour', 'B', 'The sequence starts by warming the pot.', ['Not this: steeping is the third step.', 'Correct: warming the pot opens the sequence.', 'Not this: pouring is the last step.']),
+    q('4.1.1', 2, 'lesson', 'Black tea steeps for:', '2 minutes', '3 minutes', '4 minutes', 'C', 'Black tea steeps 4 minutes; green tea steeps 2.', ['Not this: 2 minutes is the green tea time.', 'Not this: 3 minutes is not a listed time.', 'Correct: black tea takes 4 minutes.']),
+    q('4.1.1', 3, 'lesson', 'Green tea steeps for:', '2 minutes', '4 minutes', '6 minutes', 'A', 'Green tea steeps 2 minutes.', ['Correct: green tea takes 2 minutes.', 'Not this: 4 minutes is the black tea time.', 'Not this: 6 minutes is not a listed time.']),
+    q('4.1.1', 4, 'lesson', 'Which step comes right after measuring the leaves?', 'Steep', 'Pour', 'Warm the pot', 'A', 'Measuring is followed by steeping.', ['Correct: steeping follows measuring.', 'Not this: pouring comes after steeping.', 'Not this: warming the pot comes before measuring.']),
+    q('4.1.1', 5, 'lesson', 'A cup is poured:', 'before steeping', 'only after steeping ends', 'while measuring', 'B', 'Pouring waits until steeping ends.', ['Not this: steeping must finish first.', 'Correct: the card says pour only after steeping ends.', 'Not this: measuring comes well before pouring.']),
+    q('4.1.1', 6, 'lesson', 'How many steps are in the sequence?', 'Three', 'Four', 'Five', 'B', 'There are four steps.', ['Not this: that leaves one step out.', 'Correct: warm, measure, steep, pour.', 'Not this: that adds a step the card does not list.']),
+    q('4.1.1', 7, 'review', 'The last step of the sequence is:', 'Pour', 'Steep', 'Measure the leaves', 'A', 'Pouring ends the sequence.', ['Correct: pour is step four.', 'Not this: steep is step three.', 'Not this: measuring is step two.']),
+    q('4.1.1', 8, 'review', 'Which tea steeps longer?', 'Green', 'Black', 'They are the same', 'B', 'Black (4 minutes) steeps longer than green (2 minutes).', ['Not this: green is the shorter time.', 'Correct: 4 minutes beats 2.', 'Not this: the card gives different times.']),
+    q('4.1.1', 9, 'review', 'Measuring the leaves is step:', 'One', 'Two', 'Three', 'B', 'Measuring is step two.', ['Not this: step one is warming the pot.', 'Correct: it follows warming the pot.', 'Not this: step three is steeping.']),
+    q('4.1.1', 10, 'sheet', 'Keep this: the tea service sequence\n\n| Group | Item | What to remember |\n|---|---|---|\n| Order | Steps | Warm the pot; measure; steep; pour |\n| Times | Green | 2 minutes |\n| Times | Black | 4 minutes |', '', '', '', '', null)
+  ];
+  S.cheat = [['4.1.1', 'Order', 'Steps', 'Warm the pot; measure; steep; pour', 'sample'], ['4.1.1', 'Times', 'Green', '2 minutes', 'sample'], ['4.1.1', 'Times', 'Black', '4 minutes', 'sample']];
+  S.log = [];
+  S.local = { progress: {}, state: null, quizzes: [{ module: '4.1', name: 'Module 1: Sample module', bank: '20', status: 'Lessons in progress', score: '', correct: '', attempted: '', notes: '' }], packsHash: '', lastPull: '', serverState: { 'Total outcomes': '1' } };
+  S.outbox = { events: [], progress: {}, state: null, quizzes: {}, notes: [] };
+  index(); S.tab = 'today'; render();
+}
+
+/* ---------- start ---------- */
+
+Promise.all([idb.get('packs'), idb.get('cheat'), idb.get('log')]).then(function (v) {
+  S.packs = v[0] || []; S.cheat = v[1] || []; S.log = v[2] || [];
+  index();
+  // A session left open (the app was closed mid-question) carries on where it was.
+  if (S.sess && (!S.sess.steps || !S.sess.steps.length)) S.sess = null;
+  S.ready = true; render();
+  if (/[?&]demo\b/.test(location.search)) startDemo();
+  else if (S.conn) sync();
+}).catch(function () { S.ready = true; render(); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(function () {});
+</script>
+</body>
+</html>

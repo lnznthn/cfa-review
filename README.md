@@ -1,0 +1,52 @@
+# CFA Review
+
+CFA Review runs pre-written CFA Level I lesson packs on a phone or a computer, with no signal needed. Each lesson is a pretest question, a teach card, five questions and a cheat sheet; reviews come back on a spaced schedule. Every answer, right or wrong, shows the stored explanation and a one-line reason for each of the three options.
+
+The packs, progress and answer log live in a Google Sheet the owner keeps. The app holds a full copy on the device and syncs when it has signal. A scheduled pack builder reads the sheet each night and writes new packs; the app picks them up at its next sync.
+
+## What it does
+
+- **Today** starts a session: due reviews (up to three), then the next pack in the main lane. Lane B is a side lane reached by Switch lane. A banner appears when a module's quiz is ready in the CFA Institute Practice tool.
+- **Session**: answer with a tap (or A, B, C on a keyboard). After each answer the app shows the verdict, the explanation, and why each option is right or wrong. Stop for now saves at once; Start picks up at the same question. Flag this question sends a note to the builder.
+- **Cheat sheets**: every pack's cheat-sheet rows, searchable.
+- **Progress**: module quizzes cleared and bank questions cleared first, then lesson figures. Enter a Practice tool score here; 70% or higher clears the module.
+
+## Set up
+
+1. Open the study sheet, then **Extensions > Apps Script**. Replace the editor's contents with `apps-script/Code.gs` and save. In **Project Settings**, set the time zone to the one the sheet uses.
+2. Reload the sheet and choose **CFA Review > Set up or repair**. Approve the permissions it asks for (this spreadsheet only).
+3. Choose **Deploy > New deployment > Web app**, with **Execute as: Me** and **Who has access: Anyone**. The key is what protects the data.
+4. Choose **CFA Review > Show connection code** and follow it: the Web app URL, then `#`, then the key.
+5. Open the app, go to **Settings**, paste the code and choose **Save**. The first sync downloads every pack. Repeat on each device.
+
+On an iPhone, open the app in Safari and choose **Share > Add to Home Screen**. A home-screen app keeps its offline copy; a Safari tab may lose it after a week unused.
+
+To host a copy, fork this repository and turn on GitHub Pages for the `main` branch. `?demo` opens it with invented sample data.
+
+## The sheet
+
+| Tab | Who writes | What the app uses |
+| --- | --- | --- |
+| `Lesson Packs` | The pack builder | A:M: ID, Seq, Use, Text, A, B, C, Answer, Why, Source, Why A, Why B, Why C. Seq 0 teach card, 1 pretest, 2 to 6 lesson, 7 to 9 review, 10 cheat sheet. |
+| `Lesson Progress` | The app, chat lessons, the builder (Notes only) | One row per pack. The newer `Updated` time wins a merge. Flags are appended to Notes as `FIX:`. |
+| `Lesson Log` | The app and chat lessons | One row per answer, kept once by `Event ID`. |
+| `Lesson Quizzes` | The owner lists modules; the app records scores | The newer `Updated` time wins. |
+| `Lesson State` | The app and chat lessons | B2:B8 lane pointers, written together; the newer B28 wins. B20 gets the measured minutes per lesson. B29 shows the last sync. Formula cells are never written. |
+| `Lesson Cheat Sheet` | The pack builder | Browsed in the app. |
+
+## Updating
+
+The app updates itself the next time it opens with signal. When `apps-script/Code.gs` changes, paste the new file over the old one, run **CFA Review > Set up or repair**, then **Deploy > Manage deployments > Edit > Version: New version** so the web address stays the same.
+
+## Privacy
+
+The repository holds code and invented sample data only. Lesson content, progress, the sheet's address and the connection key exist only in the owner's sheet, its script properties and the owner's devices.
+
+## Development
+
+```
+node test/backend.test.js            # the sheet script against in-memory stand-ins for Google's services
+node test/server.js & python3 test/e2e.py   # the app in Chrome against that script (needs Playwright and Chrome)
+```
+
+Fonts: Geist and Bebas Neue, SIL Open Font License 1.1 (see `fonts/README.md`).
