@@ -1,3 +1,4 @@
+/** @OnlyCurrentDoc */
 /**
  * CFA Review back end. Paste this file into the Apps Script project of the CFA study sheet
  * (the spreadsheet that holds the Lesson tabs).
@@ -18,7 +19,7 @@
  *
  * No names, links or content live in this file. The key lives in the script properties.
  */
-var VERSION_ = '1.0.1';
+var VERSION_ = '1.0.2';
 var MAX_BODY_ = 400000;
 var T_ = { state: 'Lesson State', packs: 'Lesson Packs', prog: 'Lesson Progress', log: 'Lesson Log', quiz: 'Lesson Quizzes', cheat: 'Lesson Cheat Sheet' };
 var PACK_HEAD_ = ['ID', 'Seq', 'Use', 'Text (teach card or question)', 'A', 'B', 'C', 'Answer', 'Why', 'Source', 'Why A', 'Why B', 'Why C'];
@@ -272,6 +273,12 @@ function mergeState_(st) {
   put(STATE_ROW_.updated, st.updated, 's');
   return true;
 }
+/** Stamps 'App last sync' on every sync, a pull or a push. */
+function markSync_(body) {
+  var device = s_(body && body.device).replace(/[^A-Za-z0-9 ._-]/g, '').slice(0, 40);
+  var cell = sheet_(T_.state).getRange(STATE_ROW_.lastSync, 2);
+  cell.setNumberFormat('@'); cell.setValue(nowText_() + (device ? ' ' + device : ''));
+}
 function push_(body) {
   var res = {
     events: addEvents_(body.events),
@@ -280,9 +287,7 @@ function push_(body) {
     quizzes: mergeQuizzes_(body.quizzes),
     state: mergeState_(body.state)
   };
-  var device = s_(body.device).replace(/[^A-Za-z0-9 ._-]/g, '').slice(0, 40);
-  var cell = sheet_(T_.state).getRange(STATE_ROW_.lastSync, 2);
-  cell.setNumberFormat('@'); cell.setValue(nowText_() + (device ? ' ' + device : ''));
+  markSync_(body);
   var data = pull_(body);
   data.merged = res;
   return data;
@@ -303,7 +308,7 @@ function doPost(e) {
   try {
     switch (body.action) {
       case 'ping': return out_({ ok: true, data: { version: VERSION_ } });
-      case 'pull': return out_({ ok: true, data: pull_(body) });
+      case 'pull': markSync_(body); return out_({ ok: true, data: pull_(body) });
       case 'push': return out_({ ok: true, data: push_(body) });
       default: return out_({ ok: false, error: 'Unknown action' });
     }

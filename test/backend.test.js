@@ -38,8 +38,9 @@ test('a wrong key is refused', () => {
 
 test('pull returns packs once, then only when they change; dates and IDs read as text', () => {
   const env = fresh();
-  let r = env.post({ action: 'pull' });
+  let r = env.post({ action: 'pull', device: 'iPhone' });
   assert.ok(r.ok);
+  assert.match(String(r.data.state.lastSync), /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d iPhone$/, 'a pull stamps App last sync');
   assert.strictEqual(r.data.packs.length, 3);
   assert.strictEqual(r.data.packs[1][7], 'B');
   assert.strictEqual(r.data.packs[2][0], '4.10.2');

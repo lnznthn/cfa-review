@@ -2,7 +2,7 @@
 // The page is network-first (3-second budget, then the cached copy), so any launch with signal runs the newest version.
 // Fonts, icons and the manifest are cache-first. Requests to the sheet are never cached here.
 // Other apps can share this origin, so cleanup only ever deletes this app's own older caches.
-const CACHE = 'cfa-review-v1.0.1';
+const CACHE = 'cfa-review-v1.0.2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
   './fonts/bebas-neue-latin-400-normal.woff2', './fonts/geist-sans-latin-400-normal.woff2', './fonts/geist-sans-latin-500-normal.woff2', './fonts/geist-sans-latin-600-normal.woff2'];
 
