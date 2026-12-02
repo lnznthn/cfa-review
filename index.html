@@ -101,6 +101,7 @@ textarea{min-height:80px;padding:10px 12px;resize:vertical}
 @media (min-width:900px){.app{max-width:860px}main{padding:20px 32px 48px}}
 @media (min-width:900px) and (pointer:fine){.btn,.tbtn,.sync{min-height:42px}.opt{min-height:48px}}
 /* Exam-style screen (computers). Laid out like the computer-based exam so that the exam itself feels familiar. Fixed colours, as on exam day. */
+html.cbt{background:#DFE6E9;color-scheme:light}
 body.cbt{background:#DFE6E9;overflow:hidden;--bg:#FFFFFF;--card:#FFFFFF;--text:#222222;--muted:#555555;--line:#C8CDD0;--edge:#444444;--field:#F3F4F6;--accent:#8DC63F;--accent-soft:#F7F9F4;--on-accent:#FFFFFF;--link:#444444;--attn:#8A6A00;--attn-soft:#FFF4D6;--danger:#B3261E;--ok:#2E7D32;--r:3px;--r-sm:2px;--sans:Arial,Helvetica,sans-serif;color-scheme:light}
 /* Lesson steps shown inside the exam frame (teach card, score, what next) use the same tokens, so they match the exam screen. */
 body.cbt .big,body.cbt .title,body.cbt .btn.primary,body.cbt .verdict{font-weight:700;letter-spacing:0}
@@ -246,7 +247,7 @@ body.cbt .btn{min-height:40px}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.4.0';
+var VERSION = '1.4.1';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -887,10 +888,10 @@ function viewSettings() {
 function render() {
   var root = document.getElementById('app'), h = [];
   if (S.ready && S.sess && S.sess.x && S.sess.ui === 'desk') {
-    document.body.classList.add('cbt'); root.className = '';
+    document.body.classList.add('cbt'); document.documentElement.classList.add('cbt'); root.className = '';
     var ex = viewExam(); if (S.sess) { root.innerHTML = ex; paintHl(); return; }
   }
-  document.body.classList.remove('cbt'); root.className = 'app'; dropHlButton();
+  document.body.classList.remove('cbt'); document.documentElement.classList.remove('cbt'); root.className = 'app'; dropHlButton();
   var inSess = !!S.sess;
   h.push('<header class="top"><h1>' + (inSess ? 'Session' : 'CFA<sup class="tm">®</sup> Review') + '</h1><button class="sync' + (S.err ? ' err' : '') + '" data-a="syncnow">' + esc(syncLabel()) + '</button></header>');
   if (!inSess) h.push('<nav class="tabs">' + [['today', 'Today'], ['cheat', 'Cheat sheets'], ['progress', 'Progress'], ['settings', 'Settings']].map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '" aria-pressed="' + (S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</nav>');
