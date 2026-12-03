@@ -2,8 +2,8 @@
 // The page is network-first (3-second budget, then the cached copy), so any launch with signal runs the newest version.
 // Fonts, icons and the manifest are cache-first. Requests to the sheet are never cached here.
 // Other apps can share this origin, so cleanup only ever deletes this app's own older caches.
-const CACHE = 'cfa-review-v1.6.1'; // must stay 'cfa-review-v' + the app's VERSION (index.html asks for it before turning notifications on)
-const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
+const CACHE = 'cfa-review-v1.6.2'; // must stay 'cfa-review-v' + the app's VERSION (index.html asks for it before turning notifications on)
+const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/mark-180.png', './icons/mark-192.png', './icons/mark-512.png',
   './fonts/geist-sans-latin-400-normal.woff2', './fonts/geist-sans-latin-500-normal.woff2', './fonts/geist-sans-latin-600-normal.woff2'];
 
 self.addEventListener('install', e => {
@@ -52,7 +52,7 @@ self.addEventListener('push', e => {
   try { d = (e.data && e.data.json()) || {}; } catch (err) { d = {}; }
   if (!d || typeof d !== 'object') d = {};
   const title = text_(d.title, 100, 'CFA Review');
-  const opts = { body: text_(d.body, 300, 'Open the app.'), icon: 'icons/icon-192.png', data: { url: text_(d.url, 500, '') } };
+  const opts = { body: text_(d.body, 300, 'Open the app.'), icon: 'icons/mark-192.png', data: { url: text_(d.url, 500, '') } };
   const tag = text_(d.tag, 64, '');
   if (tag) opts.tag = tag;
   e.waitUntil(self['regist' + 'ration'].showNotification(title, opts));
