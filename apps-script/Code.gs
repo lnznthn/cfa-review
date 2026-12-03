@@ -30,7 +30,7 @@
  *
  * No names, links or content live in this file. The key lives in the script properties.
  */
-var VERSION_ = '1.1.0';
+var VERSION_ = '1.1.1';
 var MAX_BODY_ = 400000;
 var T_ = { state: 'Lesson State', packs: 'Lesson Packs', prog: 'Lesson Progress', log: 'Lesson Log', quiz: 'Lesson Quizzes', cheat: 'Lesson Cheat Sheet', dev: 'Notification Devices' };
 var PACK_HEAD_ = ['ID', 'Seq', 'Use', 'Text (teach card or question)', 'A', 'B', 'C', 'Answer', 'Why', 'Source', 'Why A', 'Why B', 'Why C'];
@@ -320,8 +320,8 @@ function cat_(list) {
 }
 function ascii_(str) { var o = new Uint8Array(str.length); for (var i = 0; i < str.length; i++) o[i] = str.charCodeAt(i) & 127; return o; }
 function utf8_(str) { return ub_(Utilities.newBlob(str).getBytes()); }
-function b2n_(b) { var v = 0n; for (var i = 0; i < b.length; i++) v = (v << 8n) | BigInt(b[i] & 255); return v; }
-function n2b_(v, len) { var o = new Uint8Array(len); for (var i = len - 1; i >= 0; i--) { o[i] = Number(v & 255n); v >>= 8n; } return o; }
+function b2n_(b) { var v = B0_; for (var i = 0; i < b.length; i++) v = (v << B8_) | BigInt(b[i] & 255); return v; }
+function n2b_(v, len) { var o = new Uint8Array(len); for (var i = len - 1; i >= 0; i--) { o[i] = Number(v & B255_); v >>= B8_; } return o; }
 function b64u_(bytes) { return Utilities.base64EncodeWebSafe(sb_(bytes)).replace(/=+$/, ''); }
 function unb64u_(str) {
   var t = s_(str);
@@ -373,18 +373,21 @@ function rand_(n) {
 
 /* ---------- notifications: P-256 ---------- */
 
-var P256_P_ = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
-var P256_N_ = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
-var P256_B_ = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
-var P256_GX_ = 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n;
-var P256_GY_ = 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n;
-var INF_ = [1n, 1n, 0n];
+/* BigInt literals (a number followed by n) are rejected by the Apps Script editor's parser, so every value is built with the constructor. */
+var B0_ = BigInt(0), B1_ = BigInt(1), B2_ = BigInt(2), B3_ = BigInt(3), B4_ = BigInt(4), B8_ = BigInt(8), B255_ = BigInt(255);
+var GCM_R_ = BigInt('0xe1') << BigInt(120);
+var P256_P_ = BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff');
+var P256_N_ = BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551');
+var P256_B_ = BigInt('0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b');
+var P256_GX_ = BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296');
+var P256_GY_ = BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5');
+var INF_ = [B1_, B1_, B0_];
 
-function mod_(a, m) { var r = a % m; return r < 0n ? r + m : r; }
+function mod_(a, m) { var r = a % m; return r < B0_ ? r + m : r; }
 /** Inverse of a modulo m (extended Euclid). m is prime here and a is not 0 mod m. */
 function inv_(a, m) {
-  var r0 = mod_(a, m), r1 = m, s0 = 1n, s1 = 0n, q, t;
-  while (r1 !== 0n) {
+  var r0 = mod_(a, m), r1 = m, s0 = B1_, s1 = B0_, q, t;
+  while (r1 !== B0_) {
     q = r0 / r1;
     t = r0 - q * r1; r0 = r1; r1 = t;
     t = s0 - q * s1; s0 = s1; s1 = t;
@@ -394,36 +397,36 @@ function inv_(a, m) {
 /** Jacobian doubling for a = -3. */
 function jDouble_(p) {
   var M = P256_P_, X = p[0], Y = p[1], Z = p[2];
-  if (Z === 0n || Y === 0n) return INF_;
+  if (Z === B0_ || Y === B0_) return INF_;
   var delta = Z * Z % M, gamma = Y * Y % M, beta = X * gamma % M;
-  var alpha = 3n * mod_((X - delta) * (X + delta), M) % M;
-  var X3 = mod_(alpha * alpha - 8n * beta, M);
+  var alpha = B3_ * mod_((X - delta) * (X + delta), M) % M;
+  var X3 = mod_(alpha * alpha - B8_ * beta, M);
   var Z3 = mod_((Y + Z) * (Y + Z) - gamma - delta, M);
-  var Y3 = mod_(alpha * (4n * beta - X3) - 8n * gamma * gamma, M);
+  var Y3 = mod_(alpha * (B4_ * beta - X3) - B8_ * gamma * gamma, M);
   return [X3, Y3, Z3];
 }
 function jAdd_(p, q) {
-  if (p[2] === 0n) return q;
-  if (q[2] === 0n) return p;
+  if (p[2] === B0_) return q;
+  if (q[2] === B0_) return p;
   var M = P256_P_, X1 = p[0], Y1 = p[1], Z1 = p[2], X2 = q[0], Y2 = q[1], Z2 = q[2];
   var Z1Z1 = Z1 * Z1 % M, Z2Z2 = Z2 * Z2 % M;
   var U1 = X1 * Z2Z2 % M, U2 = X2 * Z1Z1 % M;
   var S1 = Y1 * Z2 % M * Z2Z2 % M, S2 = Y2 * Z1 % M * Z1Z1 % M;
   if (U1 === U2) return S1 === S2 ? jDouble_(p) : INF_;
-  var H = mod_(U2 - U1, M), I = 4n * H * H % M, J = H * I % M, r = mod_(2n * (S2 - S1), M), V = U1 * I % M;
-  var X3 = mod_(r * r - J - 2n * V, M);
-  var Y3 = mod_(r * (V - X3) - 2n * S1 * J, M);
+  var H = mod_(U2 - U1, M), I = B4_ * H * H % M, J = H * I % M, r = mod_(B2_ * (S2 - S1), M), V = U1 * I % M;
+  var X3 = mod_(r * r - J - B2_ * V, M);
+  var Y3 = mod_(r * (V - X3) - B2_ * S1 * J, M);
   var Z3 = mod_(((Z1 + Z2) * (Z1 + Z2) - Z1Z1 - Z2Z2) * H, M);
   return [X3, Y3, Z3];
 }
 /** k times the affine point [x, y]; returns an affine [x, y], or null for the point at infinity. Not constant time, which does not matter here. */
 function pMul_(k, pt) {
-  var R = INF_, A = [pt[0], pt[1], 1n], bits = k.toString(2), i;
+  var R = INF_, A = [pt[0], pt[1], B1_], bits = k.toString(2), i;
   for (i = 0; i < bits.length; i++) {
     R = jDouble_(R);
     if (bits.charAt(i) === '1') R = jAdd_(R, A);
   }
-  if (R[2] === 0n) return null;
+  if (R[2] === B0_) return null;
   var zi = inv_(R[2], P256_P_), zi2 = zi * zi % P256_P_;
   return [R[0] * zi2 % P256_P_, R[1] * zi2 % P256_P_ * zi % P256_P_];
 }
@@ -433,7 +436,7 @@ function decodePoint_(b) {
   if (!b || b.length !== 65 || b[0] !== 4) return null;
   var x = b2n_(Array.prototype.slice.call(b, 1, 33)), y = b2n_(Array.prototype.slice.call(b, 33, 65)), M = P256_P_;
   if (x >= M || y >= M) return null;
-  if (mod_(y * y, M) !== mod_(x * x * x - 3n * x + P256_B_, M)) return null;
+  if (mod_(y * y, M) !== mod_(x * x * x - B3_ * x + P256_B_, M)) return null;
   return [x, y];
 }
 function pubFromPriv_(d) { return encodePoint_(pMul_(d, [P256_GX_, P256_GY_])); }
@@ -447,7 +450,7 @@ function ecdh_(d, pubBytes) {
 function newScalar_() {
   for (;;) {
     var d = b2n_(rand_(32));
-    if (d >= 1n && d < P256_N_) return d;
+    if (d >= B1_ && d < P256_N_) return d;
   }
 }
 /** ECDSA P-256 with SHA-256 and the deterministic nonce of RFC 6979. Returns r || s, 64 bytes (the JOSE form). */
@@ -459,11 +462,11 @@ function ecdsaSign_(d, msg) {
   for (;;) {
     V = hmac_(K, V);
     var k = b2n_(V);
-    if (k >= 1n && k < N) {
+    if (k >= B1_ && k < N) {
       var R = pMul_(k, [P256_GX_, P256_GY_]), r = mod_(R[0], N);
-      if (r !== 0n) {
+      if (r !== B0_) {
         var s = mod_(inv_(k, N) * (z + r * d), N);
-        if (s !== 0n) return cat_([n2b_(r, 32), n2b_(s, 32)]);
+        if (s !== B0_) return cat_([n2b_(r, 32), n2b_(s, 32)]);
       }
     }
     K = hmac_(K, cat_([V, [0]])); V = hmac_(K, V);
@@ -523,25 +526,25 @@ function aesBlock_(w, inp) {
 }
 /** Multiplication in GF(2^128) as GCM defines it. */
 function gmul_(X, H) {
-  var Z = 0n, V = H, R = 0xe1n << 120n, i;
+  var Z = B0_, V = H, R = GCM_R_, i;
   for (i = 127; i >= 0; i--) {
-    if ((X >> BigInt(i)) & 1n) Z ^= V;
-    V = (V & 1n) ? (V >> 1n) ^ R : V >> 1n;
+    if ((X >> BigInt(i)) & B1_) Z ^= V;
+    V = (V & B1_) ? (V >> B1_) ^ R : V >> B1_;
   }
   return Z;
 }
 /** AES-128-GCM with a 12-byte nonce and no associated data. Returns ciphertext followed by the 16-byte tag. */
 function gcm_(key, nonce, plain) {
   var w = aesKeys_(key), H = b2n_(aesBlock_(w, new Uint8Array(16))), ctr = cat_([nonce, [0, 0, 0, 1]]), j0 = cat_([ctr]);
-  var ct = new Uint8Array(plain.length), off, j, k, ks, y = 0n, v;
+  var ct = new Uint8Array(plain.length), off, j, k, ks, y = B0_, v;
   for (off = 0; off < plain.length; off += 16) {
     for (k = 15; k >= 12; k--) { ctr[k] = (ctr[k] + 1) & 255; if (ctr[k] !== 0) break; }
     ks = aesBlock_(w, ctr);
     for (j = 0; j < 16 && off + j < plain.length; j++) ct[off + j] = plain[off + j] ^ ks[j];
   }
   for (off = 0; off < ct.length; off += 16) {
-    v = 0n;
-    for (j = 0; j < 16; j++) v = (v << 8n) | BigInt(off + j < ct.length ? ct[off + j] : 0);
+    v = B0_;
+    for (j = 0; j < 16; j++) v = (v << B8_) | BigInt(off + j < ct.length ? ct[off + j] : 0);
     y = gmul_(y ^ v, H);
   }
   y = gmul_(y ^ BigInt(ct.length * 8), H);

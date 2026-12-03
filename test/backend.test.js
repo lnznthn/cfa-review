@@ -496,8 +496,31 @@ test('i: a wrong key is refused for every new action', () => {
   assert.strictEqual(env.state.props.PUSH_SUB, undefined);
 });
 
-test('the version is 1.1.0', () => {
-  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.1.0');
+test('the version is 1.1.1', () => {
+  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.1.1');
+});
+test('Code.gs holds only syntax the Apps Script editor parses (no BigInt literals, arrows, backticks, let/const/class)', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
+  assert.deepStrictEqual(src.match(/\b(0x[0-9a-fA-F]+|[0-9]+)n\b/g), null);
+  assert.ok(!src.includes('=>'));
+  assert.ok(!src.includes('`'));
+  assert.deepStrictEqual(src.match(/^\s*(let|const|class)\s/gm), null);
+});
+
+test('the P-256 constants match the curve Node reports', () => {
+  const c = fresh().ctx, big = (b) => BigInt('0x' + b.toString('hex'));
+  const pub = (d) => { const e = crypto.createECDH('prime256v1'); e.setPrivateKey(d); const k = e.getPublicKey(); return [big(k.subarray(1, 33)), big(k.subarray(33, 65))]; };
+  const hex32 = (v) => Buffer.from(v.toString(16).padStart(64, '0'), 'hex');
+  const P = BigInt(c.P256_P_), N = BigInt(c.P256_N_), B = BigInt(c.P256_B_), GX = BigInt(c.P256_GX_), GY = BigInt(c.P256_GY_);
+  const g = pub(hex32(BigInt(1)));
+  assert.strictEqual(g[0], GX); assert.strictEqual(g[1], GY);
+  // n is the group order: n-1 gives the negated generator, n itself is refused
+  const neg = pub(hex32(N - BigInt(1)));
+  assert.strictEqual(neg[0], GX); assert.strictEqual(neg[1], P - GY);
+  assert.throws(() => crypto.createECDH('prime256v1').setPrivateKey(hex32(N)));
+  // p and b: y^2 = x^3 - 3x + b (mod p) for the generator and Node-made points
+  const pts = [g, ...[0, 1].map(() => { const e = crypto.createECDH('prime256v1'); e.generateKeys(); const k = e.getPublicKey(); return [big(k.subarray(1, 33)), big(k.subarray(33, 65))]; })];
+  pts.forEach(([x, y]) => assert.strictEqual(((y * y - x * x * x + BigInt(3) * x - B) % P + P) % P, BigInt(0)));
 });
 
 runAll();
