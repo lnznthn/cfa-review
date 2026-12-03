@@ -42,6 +42,27 @@ To host a copy, fork this repository and turn on GitHub Pages for the `main` bra
 
 The app updates itself the next time it opens with signal. When `apps-script/Code.gs` changes, paste the new file over the old one, run **CFA Review > Set up or repair**, then **Deploy > Manage deployments > Edit > Version: New version** so the web address stays the same.
 
+## Notifications
+
+Version 1.6.0 adds the first part of notifications. The app can ask for notification permission on a device, and the sheet's own script can send one test notification to every device that turned notifications on. Nothing else sends notifications yet.
+
+Messages go by standard Web Push. The script signs each message (VAPID, ES256) and encrypts the text for the receiving device (aes128gcm). The code for both is in `Code.gs`, and the tests check it against Node's built-in cryptography. No other service is involved.
+
+- **Where things live.** The script makes its signing key pair the first time it needs it and keeps it in its script properties. The private key never leaves the script. Devices that turned notifications on are rows in the `Notification Devices` tab. None of this is in the repository. Anyone who holds the device rows and the key could notify those devices, so keep the sheet private.
+- **Random numbers.** Apps Script has no documented secure random source. The script builds per-message values from `Utilities.getUuid()` values mixed with HMAC-SHA256 under a per-script salt. Signatures use RFC 6979, so they need no random numbers.
+- **Who it sends to.** Only known push services (Apple, Google, Mozilla and Windows hosts). A device is removed when its push service says it is gone (404 or 410). The sheet keeps at most 20 devices, and a test goes to at most 10.
+
+The sheet script is updated the same way as under Updating: paste the file, run **Set up or repair**, deploy a new version. The script now makes outside web requests for the first time, so Google asks the owner to authorise that once.
+
+To turn notifications on, open **Settings** in the app and tap **Turn on** on each device that should receive them:
+
+- **iPhone or iPad.** Needs iOS or iPadOS 16.4 or later and the app added to the Home Screen. Open it from the Home Screen icon, go to Settings in the app, tap Turn on and allow the prompt.
+- **Mac, Safari web app.** Needs macOS 14 or later. In Safari choose File > Add to Dock, open the app from the Dock, tap Turn on there and allow the prompt. The Dock app has its own entry under System Settings > Notifications.
+- **Brave and other Chromium browsers.** In Brave, first turn on "Use Google services for push messaging" under Settings > Privacy and security. Then tap Turn on in the app. The browser has to be running to show a notification.
+- **After an update**, close the app completely and open it again with signal before turning notifications on. The app says so if it is still updating.
+
+**Send test notification** then lists each device with the push service's answer. "Accepted" means the push service took the message.
+
 ## Privacy
 
 The repository holds code and invented sample data only. Lesson content, progress, the sheet's address and the connection key exist only in the owner's sheet, its script properties and the owner's devices.
@@ -49,10 +70,13 @@ The repository holds code and invented sample data only. Lesson content, progres
 ## Development
 
 ```
-node test/backend.test.js            # the sheet script against in-memory stand-ins for Google's services
-node test/server.js & python3 test/e2e.py   # the app in Chrome against that script (needs Playwright and Chrome)
-cd test && python3 e2e_exam.py              # the computer and phone exam screens on the sample data (server running)
+node test/backend.test.js                    # the sheet script against in-memory stand-ins for Google's services
+cd test && node server.js &                  # the app and that script on port 8099
+cd test && python3 e2e.py                    # the app in Chrome against that script (needs Playwright and Chrome)
+cd test && python3 e2e_exam.py               # the computer and phone exam screens on the sample data
 ```
+
+The two Python scripts are run from `test/` with the server running.
 
 Fonts: Geist and Bebas Neue, SIL Open Font License 1.1 (see `fonts/README.md`).
 

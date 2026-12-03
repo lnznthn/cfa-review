@@ -17,16 +17,28 @@
  *                   B20 (measured minutes per lesson) comes from the app's own timing.
  * Formula cells in Lesson State are never written.
  *
+ * Notifications (optional)
+ *   The owner can turn on reminders on a device. The app hands over that device's push subscription (subscribe), and the script
+ *   sends a standard Web Push message (RFC 8030 delivery, RFC 8291 aes128gcm encryption, RFC 8292 VAPID signing) with only
+ *   Apps Script services: BigInt P-256 maths, HMAC and SHA-256 from Utilities, and a small AES-GCM written here.
+ *   Saved devices are listed in the Notification Devices tab (created by setup or on first use); a device the push service
+ *   reports as gone (404 or 410) is removed. Actions: pushkey, subscribe, unsubscribe, pushtest. sendPush_ is the one send entry point.
+ *   The push signing key pair lives in the script properties PUSH_PUB and PUSH_PRIV (base64url), is made on first use and is never
+ *   returned by any action. PUSH_SUB holds the owner's site address for the VAPID claim.
+ *   Randomness: not the built-in pseudo-random generator. rand_ takes HMAC-SHA256, keyed with a salt kept in the script property PUSH_SALT, over eight fresh
+ *   UUIDs, the clock and a call counter, and stretches that with a counter for more than 32 bytes. Private scalars outside 1..n-1 are redrawn.
+ *
  * No names, links or content live in this file. The key lives in the script properties.
  */
-var VERSION_ = '1.0.2';
+var VERSION_ = '1.1.0';
 var MAX_BODY_ = 400000;
-var T_ = { state: 'Lesson State', packs: 'Lesson Packs', prog: 'Lesson Progress', log: 'Lesson Log', quiz: 'Lesson Quizzes', cheat: 'Lesson Cheat Sheet' };
+var T_ = { state: 'Lesson State', packs: 'Lesson Packs', prog: 'Lesson Progress', log: 'Lesson Log', quiz: 'Lesson Quizzes', cheat: 'Lesson Cheat Sheet', dev: 'Notification Devices' };
 var PACK_HEAD_ = ['ID', 'Seq', 'Use', 'Text (teach card or question)', 'A', 'B', 'C', 'Answer', 'Why', 'Source', 'Why A', 'Why B', 'Why C'];
 var PROG_HEAD_ = ['ID', 'Topic', 'Outcome (short)', 'Status', 'Step', 'Learned on', 'Reviews correct', 'Next review', 'Misses', 'Notes', 'Updated'];
 var LOG_HEAD_ = ['Date', 'ID', 'Kind', 'Result', 'Lane', 'Note', 'Event ID', 'Picked'];
 var QUIZ_HEAD_ = ['Module ID', 'Topic', 'Module (name in the Practice tool)', 'Bank questions', 'Status', 'Last score %', 'Correct', 'Attempted on', 'Notes', 'Updated'];
 var CHEAT_HEAD_ = ['ID', 'Group', 'Item', 'What to remember', 'Source'];
+var DEV_HEAD_ = ['Label', 'Endpoint', 'P256DH', 'Auth', 'Added', 'Last status', 'Last sent'];
 var STATE_ROW_ = { laneA: 2, stepA: 3, laneB: 4, stepB: 5, active: 6, inRow: 7, lastDate: 8, minutes: 20, updated: 28, lastSync: 29 };
 var STATUSES_ = ['In progress', 'Learned', 'Mastered', 'Parked'];
 var QUIZ_STATUSES_ = ['Not started', 'Lessons in progress', 'Ready', 'Cleared', 'Retake'];
@@ -101,6 +113,7 @@ function setup() {
   ensureHead_(T_.prog, PROG_HEAD_);
   ensureHead_(T_.log, LOG_HEAD_);
   ensureHead_(T_.quiz, QUIZ_HEAD_);
+  devSheet_();
   var st = sheet_(T_.state);
   if (!s_(st.getRange(STATE_ROW_.updated, 1).getValue())) st.getRange(STATE_ROW_.updated, 1, 1, 3).setValues([['State updated', '', 'Time of the last write to B2:B8. The newer write wins when the app syncs']]);
   if (!s_(st.getRange(STATE_ROW_.lastSync, 1).getValue())) st.getRange(STATE_ROW_.lastSync, 1, 1, 3).setValues([['App last sync', '', 'Written by the CFA Review sheet script each time a device syncs']]);
@@ -293,6 +306,378 @@ function push_(body) {
   return data;
 }
 
+/* ---------- notifications: bytes ---------- */
+
+// Utilities hands out signed bytes (-128..127); the code below works on unsigned ones (Uint8Array) and converts at the edges.
+function ub_(a) { var o = new Uint8Array(a.length); for (var i = 0; i < a.length; i++) o[i] = a[i] & 255; return o; }
+function sb_(u) { var o = []; for (var i = 0; i < u.length; i++) o.push(u[i] > 127 ? u[i] - 256 : u[i]); return o; }
+function cat_(list) {
+  var n = 0, i, j, o, k = 0;
+  for (i = 0; i < list.length; i++) n += list[i].length;
+  o = new Uint8Array(n);
+  for (i = 0; i < list.length; i++) for (j = 0; j < list[i].length; j++) o[k++] = list[i][j] & 255;
+  return o;
+}
+function ascii_(str) { var o = new Uint8Array(str.length); for (var i = 0; i < str.length; i++) o[i] = str.charCodeAt(i) & 127; return o; }
+function utf8_(str) { return ub_(Utilities.newBlob(str).getBytes()); }
+function b2n_(b) { var v = 0n; for (var i = 0; i < b.length; i++) v = (v << 8n) | BigInt(b[i] & 255); return v; }
+function n2b_(v, len) { var o = new Uint8Array(len); for (var i = len - 1; i >= 0; i--) { o[i] = Number(v & 255n); v >>= 8n; } return o; }
+function b64u_(bytes) { return Utilities.base64EncodeWebSafe(sb_(bytes)).replace(/=+$/, ''); }
+function unb64u_(str) {
+  var t = s_(str);
+  if (!/^[A-Za-z0-9_-]+={0,2}$/.test(t)) throw new Error('Bad base64');
+  t = t.replace(/=+$/, '');
+  if (t.length % 4 === 1) throw new Error('Bad base64');
+  while (t.length % 4) t += '=';
+  return ub_(Utilities.base64DecodeWebSafe(t));
+}
+function hmac_(key, data) { return ub_(Utilities.computeHmacSha256Signature(sb_(data), sb_(key))); }
+function sha256_(data) { return ub_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, sb_(data))); }
+/** HKDF-SHA256 (RFC 5869): extract with the salt, then expand with the info text to len bytes. */
+function hkdf_(salt, ikm, info, len) {
+  var prk = hmac_(salt, ikm), out = [], t = new Uint8Array(0), i = 1, j;
+  while (out.length < len) {
+    t = hmac_(prk, cat_([t, info, [i++]]));
+    for (j = 0; j < t.length; j++) out.push(t[j]);
+  }
+  return ub_(out.slice(0, len));
+}
+
+/* ---------- notifications: randomness ---------- */
+
+var RAND_CALLS_ = 0;
+function randSalt_() {
+  var props = PropertiesService.getScriptProperties(), salt = props.getProperty('PUSH_SALT');
+  if (!salt) {
+    salt = '';
+    for (var i = 0; i < 4; i++) salt += Utilities.getUuid().replace(/-/g, '');
+    props.setProperty('PUSH_SALT', salt);
+  }
+  return salt;
+}
+/**
+ * n unpredictable bytes (not from the built-in pseudo-random generator). HMAC-SHA256, keyed with the stored salt, over eight fresh UUIDs, the clock and a call counter.
+ * Each block of 32 bytes gets its own block counter appended, so asking for more than 32 bytes stretches the same seed.
+ */
+function rand_(n) {
+  var salt = ascii_(randSalt_()), ids = [], i, out = [], c = 0, j, blk;
+  for (i = 0; i < 8; i++) ids.push(Utilities.getUuid());
+  RAND_CALLS_++;
+  var seed = ascii_(ids.join('') + '|' + Date.now() + '|' + RAND_CALLS_);
+  while (out.length < n) {
+    blk = hmac_(salt, cat_([seed, [c++]]));
+    for (j = 0; j < blk.length; j++) out.push(blk[j]);
+  }
+  return ub_(out.slice(0, n));
+}
+
+/* ---------- notifications: P-256 ---------- */
+
+var P256_P_ = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
+var P256_N_ = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
+var P256_B_ = 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn;
+var P256_GX_ = 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n;
+var P256_GY_ = 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n;
+var INF_ = [1n, 1n, 0n];
+
+function mod_(a, m) { var r = a % m; return r < 0n ? r + m : r; }
+/** Inverse of a modulo m (extended Euclid). m is prime here and a is not 0 mod m. */
+function inv_(a, m) {
+  var r0 = mod_(a, m), r1 = m, s0 = 1n, s1 = 0n, q, t;
+  while (r1 !== 0n) {
+    q = r0 / r1;
+    t = r0 - q * r1; r0 = r1; r1 = t;
+    t = s0 - q * s1; s0 = s1; s1 = t;
+  }
+  return mod_(s0, m);
+}
+/** Jacobian doubling for a = -3. */
+function jDouble_(p) {
+  var M = P256_P_, X = p[0], Y = p[1], Z = p[2];
+  if (Z === 0n || Y === 0n) return INF_;
+  var delta = Z * Z % M, gamma = Y * Y % M, beta = X * gamma % M;
+  var alpha = 3n * mod_((X - delta) * (X + delta), M) % M;
+  var X3 = mod_(alpha * alpha - 8n * beta, M);
+  var Z3 = mod_((Y + Z) * (Y + Z) - gamma - delta, M);
+  var Y3 = mod_(alpha * (4n * beta - X3) - 8n * gamma * gamma, M);
+  return [X3, Y3, Z3];
+}
+function jAdd_(p, q) {
+  if (p[2] === 0n) return q;
+  if (q[2] === 0n) return p;
+  var M = P256_P_, X1 = p[0], Y1 = p[1], Z1 = p[2], X2 = q[0], Y2 = q[1], Z2 = q[2];
+  var Z1Z1 = Z1 * Z1 % M, Z2Z2 = Z2 * Z2 % M;
+  var U1 = X1 * Z2Z2 % M, U2 = X2 * Z1Z1 % M;
+  var S1 = Y1 * Z2 % M * Z2Z2 % M, S2 = Y2 * Z1 % M * Z1Z1 % M;
+  if (U1 === U2) return S1 === S2 ? jDouble_(p) : INF_;
+  var H = mod_(U2 - U1, M), I = 4n * H * H % M, J = H * I % M, r = mod_(2n * (S2 - S1), M), V = U1 * I % M;
+  var X3 = mod_(r * r - J - 2n * V, M);
+  var Y3 = mod_(r * (V - X3) - 2n * S1 * J, M);
+  var Z3 = mod_(((Z1 + Z2) * (Z1 + Z2) - Z1Z1 - Z2Z2) * H, M);
+  return [X3, Y3, Z3];
+}
+/** k times the affine point [x, y]; returns an affine [x, y], or null for the point at infinity. Not constant time, which does not matter here. */
+function pMul_(k, pt) {
+  var R = INF_, A = [pt[0], pt[1], 1n], bits = k.toString(2), i;
+  for (i = 0; i < bits.length; i++) {
+    R = jDouble_(R);
+    if (bits.charAt(i) === '1') R = jAdd_(R, A);
+  }
+  if (R[2] === 0n) return null;
+  var zi = inv_(R[2], P256_P_), zi2 = zi * zi % P256_P_;
+  return [R[0] * zi2 % P256_P_, R[1] * zi2 % P256_P_ * zi % P256_P_];
+}
+function encodePoint_(pt) { return cat_([[4], n2b_(pt[0], 32), n2b_(pt[1], 32)]); }
+/** The 65-byte uncompressed encoding as [x, y], or null unless it is a point on the curve. */
+function decodePoint_(b) {
+  if (!b || b.length !== 65 || b[0] !== 4) return null;
+  var x = b2n_(Array.prototype.slice.call(b, 1, 33)), y = b2n_(Array.prototype.slice.call(b, 33, 65)), M = P256_P_;
+  if (x >= M || y >= M) return null;
+  if (mod_(y * y, M) !== mod_(x * x * x - 3n * x + P256_B_, M)) return null;
+  return [x, y];
+}
+function pubFromPriv_(d) { return encodePoint_(pMul_(d, [P256_GX_, P256_GY_])); }
+/** ECDH: the shared point's X coordinate, 32 bytes. Refuses a public key that is not on the curve. */
+function ecdh_(d, pubBytes) {
+  var pt = decodePoint_(pubBytes), r = pt && pMul_(d, pt);
+  if (!r) throw new Error('Invalid push keys');
+  return n2b_(r[0], 32);
+}
+/** A fresh private scalar in 1..n-1 (anything outside is redrawn). */
+function newScalar_() {
+  for (;;) {
+    var d = b2n_(rand_(32));
+    if (d >= 1n && d < P256_N_) return d;
+  }
+}
+/** ECDSA P-256 with SHA-256 and the deterministic nonce of RFC 6979. Returns r || s, 64 bytes (the JOSE form). */
+function ecdsaSign_(d, msg) {
+  var N = P256_N_, z = b2n_(sha256_(msg)), x = n2b_(d, 32), hb = n2b_(z % N, 32);
+  var V = new Uint8Array(32).fill(1), K = new Uint8Array(32);
+  K = hmac_(K, cat_([V, [0], x, hb])); V = hmac_(K, V);
+  K = hmac_(K, cat_([V, [1], x, hb])); V = hmac_(K, V);
+  for (;;) {
+    V = hmac_(K, V);
+    var k = b2n_(V);
+    if (k >= 1n && k < N) {
+      var R = pMul_(k, [P256_GX_, P256_GY_]), r = mod_(R[0], N);
+      if (r !== 0n) {
+        var s = mod_(inv_(k, N) * (z + r * d), N);
+        if (s !== 0n) return cat_([n2b_(r, 32), n2b_(s, 32)]);
+      }
+    }
+    K = hmac_(K, cat_([V, [0]])); V = hmac_(K, V);
+  }
+}
+
+/* ---------- notifications: AES-128-GCM ---------- */
+
+function xtime_(a) { return ((a << 1) ^ ((a & 128) ? 27 : 0)) & 255; }
+function rotl8_(v, n) { return ((v << n) | (v >> (8 - n))) & 255; }
+/** The AES S-box, worked out from GF(2^8) arithmetic when the script loads (no table to mistype). */
+function aesSbox_() {
+  var box = [], i, p = 1, q = 1, x;
+  for (i = 0; i < 256; i++) box.push(0);
+  do {
+    p = (p ^ (p << 1) ^ ((p & 128) ? 283 : 0)) & 255;      // p times 3
+    q ^= q << 1; q &= 255; q ^= q << 2; q &= 255; q ^= q << 4; q &= 255;
+    if (q & 128) q ^= 9;                                    // q divided by 3
+    x = q ^ rotl8_(q, 1) ^ rotl8_(q, 2) ^ rotl8_(q, 3) ^ rotl8_(q, 4);
+    box[p] = (x ^ 99) & 255;
+  } while (p !== 1);
+  box[0] = 99;
+  return box;
+}
+var AES_SBOX_ = aesSbox_();
+/** The 11 round keys of AES-128, as 176 bytes. */
+function aesKeys_(key) {
+  var w = [], i, j, t, rc = 1, S = AES_SBOX_;
+  for (i = 0; i < 16; i++) w.push(key[i] & 255);
+  for (i = 16; i < 176; i += 4) {
+    t = [w[i - 4], w[i - 3], w[i - 2], w[i - 1]];
+    if (i % 16 === 0) { t = [S[t[1]] ^ rc, S[t[2]], S[t[3]], S[t[0]]]; rc = xtime_(rc); }
+    for (j = 0; j < 4; j++) w.push(w[i - 16 + j] ^ t[j]);
+  }
+  return w;
+}
+/** Encrypts one 16-byte block. */
+function aesBlock_(w, inp) {
+  var S = AES_SBOX_, s = [], t, r, c, row, i, a0, a1, a2, a3;
+  for (i = 0; i < 16; i++) s.push((inp[i] & 255) ^ w[i]);
+  for (r = 1; r <= 10; r++) {
+    t = [];
+    for (c = 0; c < 4; c++) for (row = 0; row < 4; row++) t[row + 4 * c] = S[s[row + 4 * ((c + row) % 4)]];
+    if (r < 10) {
+      s = [];
+      for (c = 0; c < 4; c++) {
+        a0 = t[4 * c]; a1 = t[4 * c + 1]; a2 = t[4 * c + 2]; a3 = t[4 * c + 3];
+        s[4 * c] = xtime_(a0) ^ xtime_(a1) ^ a1 ^ a2 ^ a3;
+        s[4 * c + 1] = a0 ^ xtime_(a1) ^ xtime_(a2) ^ a2 ^ a3;
+        s[4 * c + 2] = a0 ^ a1 ^ xtime_(a2) ^ xtime_(a3) ^ a3;
+        s[4 * c + 3] = xtime_(a0) ^ a0 ^ a1 ^ a2 ^ xtime_(a3);
+      }
+    } else s = t;
+    for (i = 0; i < 16; i++) s[i] ^= w[16 * r + i];
+  }
+  return s;
+}
+/** Multiplication in GF(2^128) as GCM defines it. */
+function gmul_(X, H) {
+  var Z = 0n, V = H, R = 0xe1n << 120n, i;
+  for (i = 127; i >= 0; i--) {
+    if ((X >> BigInt(i)) & 1n) Z ^= V;
+    V = (V & 1n) ? (V >> 1n) ^ R : V >> 1n;
+  }
+  return Z;
+}
+/** AES-128-GCM with a 12-byte nonce and no associated data. Returns ciphertext followed by the 16-byte tag. */
+function gcm_(key, nonce, plain) {
+  var w = aesKeys_(key), H = b2n_(aesBlock_(w, new Uint8Array(16))), ctr = cat_([nonce, [0, 0, 0, 1]]), j0 = cat_([ctr]);
+  var ct = new Uint8Array(plain.length), off, j, k, ks, y = 0n, v;
+  for (off = 0; off < plain.length; off += 16) {
+    for (k = 15; k >= 12; k--) { ctr[k] = (ctr[k] + 1) & 255; if (ctr[k] !== 0) break; }
+    ks = aesBlock_(w, ctr);
+    for (j = 0; j < 16 && off + j < plain.length; j++) ct[off + j] = plain[off + j] ^ ks[j];
+  }
+  for (off = 0; off < ct.length; off += 16) {
+    v = 0n;
+    for (j = 0; j < 16; j++) v = (v << 8n) | BigInt(off + j < ct.length ? ct[off + j] : 0);
+    y = gmul_(y ^ v, H);
+  }
+  y = gmul_(y ^ BigInt(ct.length * 8), H);
+  var mask = b2n_(aesBlock_(w, j0));
+  return cat_([ct, n2b_(y ^ mask, 16)]);
+}
+
+/* ---------- notifications: Web Push ---------- */
+
+/** RFC 8291 aes128gcm: one record, a fresh key pair and salt per message. Returns the request body. */
+function encryptPush_(uaPub, auth, plain) {
+  if (!decodePoint_(uaPub) || auth.length !== 16) throw new Error('Invalid push keys');
+  if (plain.length > 3000) throw new Error('Notification too large');
+  var d = newScalar_(), asPub = pubFromPriv_(d), shared = ecdh_(d, uaPub), salt = rand_(16);
+  var ikm = hkdf_(auth, shared, cat_([ascii_('WebPush: info\0'), uaPub, asPub]), 32);
+  var cek = hkdf_(salt, ikm, ascii_('Content-Encoding: aes128gcm\0'), 16);
+  var nonce = hkdf_(salt, ikm, ascii_('Content-Encoding: nonce\0'), 12);
+  var ct = gcm_(cek, nonce, cat_([plain, [2]]));
+  return cat_([salt, [0, 0, 16, 0], [65], asPub, ct]);
+}
+var PUSH_HOSTS_ = ['web.push.apple.com', 'fcm.googleapis.com', 'updates.push.services.mozilla.com'];
+/** The host of a push endpoint if it is on the allow-list (https, no user info, no port, a known service), else ''. */
+function pushHost_(endpoint) {
+  var ep = typeof endpoint === 'string' ? endpoint : '';
+  if (!ep || ep.length > 2000) return '';
+  var m = /^https:\/\/([a-z0-9.-]+)(?:[\/?][\x21-\x22\x24-\x5b\x5d-\x7e]*)?$/.exec(ep);
+  if (!m) return '';
+  var host = m[1], labels = host.split('.'), i;
+  for (i = 0; i < labels.length; i++) if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(labels[i])) return '';
+  if (PUSH_HOSTS_.indexOf(host) >= 0) return host;
+  if (host.length > 19 && host.slice(-19) === '.notify.windows.com') return host;
+  return host.length > 15 && host.slice(-15) === '.push.apple.com' ? host : '';
+}
+/** The signing key pair of this script: made once, kept in the script properties, reused afterwards. */
+function keys_() {
+  var props = PropertiesService.getScriptProperties(), pub = props.getProperty('PUSH_PUB'), priv = props.getProperty('PUSH_PRIV');
+  if (pub && priv) return { priv: b2n_(unb64u_(priv)), pub: unb64u_(pub) };
+  var d = newScalar_(), p = pubFromPriv_(d);
+  props.setProperty('PUSH_PRIV', b64u_(n2b_(d, 32)));
+  props.setProperty('PUSH_PUB', b64u_(p));
+  return { priv: d, pub: p };
+}
+/** The Authorization header value (RFC 8292): a JWT for the endpoint's origin, valid for 12 hours. */
+function vapid_(host) {
+  var sub = PropertiesService.getScriptProperties().getProperty('PUSH_SUB');
+  if (!sub) throw new Error('Turn on notifications on a device first');
+  var k = keys_(), exp = Math.floor(Date.now() / 1000) + 12 * 3600;
+  var data = b64u_(ascii_('{"typ":"JWT","alg":"ES256"}')) + '.' + b64u_(utf8_(JSON.stringify({ aud: 'https://' + host, exp: exp, sub: sub })));
+  return 'vapid t=' + data + '.' + b64u_(ecdsaSign_(k.priv, ascii_(data))) + ', k=' + b64u_(k.pub);
+}
+
+/* ---------- notifications: devices ---------- */
+
+function devSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss.getSheetByName(T_.dev)) ss.insertSheet(T_.dev).setFrozenRows(1);
+  ensureHead_(T_.dev, DEV_HEAD_);
+  return sheet_(T_.dev);
+}
+function devices_() {
+  devSheet_();
+  return rows_(T_.dev, DEV_HEAD_.length).map(function (r, i) {
+    return { row: i + 2, label: s_(r[0]), endpoint: s_(r[1]), p256dh: s_(r[2]), auth: s_(r[3]) };
+  }).filter(function (d) { return d.endpoint; });
+}
+function findDevice_(endpoint) {
+  var list = devices_();
+  for (var i = 0; i < list.length; i++) if (list[i].endpoint === endpoint) return list[i];
+  return null;
+}
+function dropDevice_(endpoint) {
+  var d = endpoint ? findDevice_(endpoint) : null;
+  if (!d) return false;
+  devSheet_().deleteRow(d.row);
+  return true;
+}
+function noteSent_(endpoint, status) {
+  var d = findDevice_(endpoint);
+  if (d) putRow_(sheet_(T_.dev), d.row, [null, null, null, null, null, status, nowText_()], [null, null, null, null, null, 'n', 's']);
+}
+function validKeys_(p256dh, auth) {
+  try { return !!decodePoint_(unb64u_(p256dh)) && unb64u_(auth).length === 16; } catch (err) { return false; }
+}
+function detail_(t) { return s_(t).replace(/https?:\/\/\S+/gi, '[address]').replace(/[A-Za-z0-9_-]{32,}/g, '[…]').replace(/\s+/g, ' ').slice(0, 120); }
+/** Saves (or updates, matched by endpoint) a device. The label falls back to the sync device name, then 'Device'. */
+function subscribe_(body) {
+  var sub = body.sub && typeof body.sub === 'object' ? body.sub : {}, keys = sub.keys && typeof sub.keys === 'object' ? sub.keys : {};
+  var endpoint = s_(sub.endpoint), host = pushHost_(endpoint);
+  if (!host) throw new Error('Not a known push service');
+  var p256dh = s_(keys.p256dh), auth = s_(keys.auth);
+  if (!validKeys_(p256dh, auth)) throw new Error('Invalid push keys');
+  var label = s_(body.label).replace(/[\x00-\x1f\x7f]/g, '').slice(0, 40).trim()
+    || s_(body.device).replace(/[^A-Za-z0-9 ._-]/g, '').slice(0, 40).trim() || 'Device';
+  var origin = s_(body.origin);
+  // Only an https site address is kept; a local test address (http://localhost:port) is accepted but never stored.
+  if (/^https:\/\/[a-z0-9.-]+$/.test(origin) && origin.length <= 255 && !/^https:\/\/(localhost|[0-9.]+)$/.test(origin)) PropertiesService.getScriptProperties().setProperty('PUSH_SUB', origin);
+  var sh = devSheet_(), d = findDevice_(endpoint);
+  if (!d && devices_().length >= 20) throw new Error('Too many devices');
+  if (d) putRow_(sh, d.row, [label, endpoint, p256dh, auth], ['t', 't', 't', 't']);
+  else putRow_(sh, sh.getLastRow() + 1, [label, endpoint, p256dh, auth, nowText_(), '', ''], ['t', 't', 't', 't', 's', 'n', 's']);
+  return { label: label, host: host };
+}
+/**
+ * Sends one notification. device is { endpoint, p256dh, auth } (base64url), payload a plain object.
+ * Returns { status, host, removed, detail }: status is the push service's HTTP code, or 0 when the request itself failed (the device is kept).
+ * detail is '' for a 2xx answer; otherwise a short cleaned excerpt of the push service's reply or of the error (addresses and long tokens masked).
+ * A 404 or 410 means the device is gone, so its row is removed and removed is true. Other codes are noted in the device's row.
+ * Throws for an endpoint that is not on the allow-list, bad keys, or a payload over 3000 bytes.
+ */
+function sendPush_(device, payload) {
+  var endpoint = s_(device && device.endpoint), host = pushHost_(endpoint);
+  if (!host) throw new Error('Not a known push service');
+  var plain = utf8_(JSON.stringify(payload));
+  var body = encryptPush_(unb64u_(device.p256dh), unb64u_(device.auth), plain), status = 0, detail = '';
+  var headers = { Authorization: vapid_(host), TTL: '86400', Urgency: 'high', 'Content-Encoding': 'aes128gcm' };
+  try {
+    var resp = UrlFetchApp.fetch(endpoint, { method: 'post', contentType: 'application/octet-stream', headers: headers, payload: sb_(body), muteHttpExceptions: true });
+    status = resp.getResponseCode();
+    if (status < 200 || status > 299) { try { detail = detail_(resp.getContentText()); } catch (err2) { detail = ''; } }
+  } catch (err) { status = 0; detail = detail_(err && err.message ? err.message : err); }
+  var removed = status === 404 || status === 410;
+  if (removed) dropDevice_(endpoint); else noteSent_(endpoint, status);
+  return { status: status, host: host, removed: removed, detail: detail };
+}
+function pushTest_() {
+  if (!PropertiesService.getScriptProperties().getProperty('PUSH_SUB')) throw new Error('Turn on notifications on a device first');
+  var results = [];
+  devices_().slice(0, 10).forEach(function (d) {
+    var r;
+    try { r = sendPush_(d, { title: 'CFA Review', body: 'Test notification', url: './' }); }
+    catch (err) { r = { status: -1, host: pushHost_(d.endpoint), detail: detail_(err && err.message ? err.message : err) }; noteSent_(d.endpoint, -1); }
+    results.push({ label: d.label, host: r.host, status: r.status, detail: r.detail || '' });
+  });
+  return { results: results };
+}
+
 /* ---------- web app ---------- */
 
 function out_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
@@ -310,6 +695,10 @@ function doPost(e) {
       case 'ping': return out_({ ok: true, data: { version: VERSION_ } });
       case 'pull': markSync_(body); return out_({ ok: true, data: pull_(body) });
       case 'push': return out_({ ok: true, data: push_(body) });
+      case 'pushkey': return out_({ ok: true, data: { publicKey: b64u_(keys_().pub) } });
+      case 'subscribe': return out_({ ok: true, data: subscribe_(body) });
+      case 'unsubscribe': return out_({ ok: true, data: { removed: dropDevice_(s_(body.endpoint)) } });
+      case 'pushtest': return out_({ ok: true, data: pushTest_() });
       default: return out_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {

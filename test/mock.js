@@ -2,7 +2,17 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 function makeEnv(opts) {
   opts = opts || {};
-  const state = { sheets: {}, props: {}, pushes: [], now: opts.now || new Date('2026-11-23T00:00:00Z'), tz: 'Etc/GMT-8', triggers: [] };
+  const state = { sheets: {}, props: {}, pushes: [], now: opts.now || new Date('2026-11-23T00:00:00Z'), tz: 'Etc/GMT-8', triggers: [], pushCodes: opts.pushCodes || null, pushBody: opts.pushBody || '' };
+  const nodeCrypto = require('crypto');
+  // Apps Script byte arrays are signed (-128..127); these two convert to and from Node buffers.
+  // Strict: a string, or a plain Array of integers in -128..127 (no typed arrays, no 0..255 values), as the real services require.
+  const isSigned = x => Array.isArray(x) && x.every(b => Number.isInteger(b) && b >= -128 && b <= 127);
+  const toBuf = x => {
+    if (typeof x === 'string') return Buffer.from(x, 'utf8');
+    if (!isSigned(x)) throw new Error('Not a byte array (plain Array of integers -128..127 expected)');
+    return Buffer.from(x.map(b => b & 255));
+  };
+  const toSigned = buf => Array.from(buf).map(b => (b > 127 ? b - 256 : b));
   function sheet(name) {
     const sh = state.sheets[name] || (state.sheets[name] = { name, rows: [], max: 50, frozen: 0 });
     function grow(r, c) { while (sh.rows.length < r) sh.rows.push([]); for (let i = 0; i < r; i++) while (sh.rows[i].length < c) sh.rows[i].push(''); }
@@ -13,6 +23,7 @@ function makeEnv(opts) {
       insertColumnsAfter(_, n) { sh.maxc = this.getMaxColumns() + n; },
       insertRowsAfter(_, n) { sh.max = this.getMaxRows() + n; },
       setFrozenRows(n) { sh.frozen = n; },
+      deleteRow(r) { sh.rows.splice(r - 1, 1); },
       getRange(r, c, nr, nc) {
         nr = nr || 1; nc = nc || 1;
         const api = {
@@ -44,17 +55,37 @@ function makeEnv(opts) {
     LockService: { getScriptLock: () => ({ waitLock() { if (state.lockBusy) throw new Error('Could not obtain lock'); }, releaseLock() {} }) },
     Session: { getScriptTimeZone: () => state.tz },
     Utilities: {
-      getUuid: () => 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+      getUuid: () => nodeCrypto.randomUUID(),
       parseDate(text, tz, pattern) { const [y, m, d] = text.split('-').map(Number); return new RealDate(Date.UTC(y, m - 1, d) - 8 * 3600 * 1000); },
-      DigestAlgorithm: { MD5: 'md5' }, Charset: { UTF_8: 'utf8' },
-      computeDigest(alg, text) { return Array.from(require('crypto').createHash('md5').update(text, 'utf8').digest()).map(b => (b > 127 ? b - 256 : b)); },
+      DigestAlgorithm: { MD5: 'md5', SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' },
+      computeDigest(alg, value) { return toSigned(nodeCrypto.createHash(alg).update(toBuf(value)).digest()); },
+      computeHmacSha256Signature(value, key) { return toSigned(nodeCrypto.createHmac('sha256', toBuf(key)).update(toBuf(value)).digest()); },
+      base64EncodeWebSafe(bytes) { return toBuf(bytes).toString('base64').replace(/\+/g, '-').replace(/\//g, '_'); },
+      base64DecodeWebSafe(str) {
+        if (String(str).length % 4 !== 0) throw new Error('Invalid input: unpadded base64');
+        return toSigned(Buffer.from(String(str), 'base64'));
+      },
+      newBlob(str) { return { getBytes: () => toSigned(Buffer.from(String(str), 'utf8')) }; },
       formatDate(d, tz, pattern) {
         const m = new RealDate(d.getTime() + 8 * 3600 * 1000); // the test zone is UTC+8 all year
         const parts = { yyyy: m.getUTCFullYear(), MM: pad(m.getUTCMonth() + 1), dd: pad(m.getUTCDate()), HH: pad(m.getUTCHours()), mm: pad(m.getUTCMinutes()), ss: pad(m.getUTCSeconds()) };
         return pattern.replace(/yyyy|MM|dd|HH|mm|ss/g, t => parts[t]);
       },
     },
-    UrlFetchApp: { fetch(url, o) { if (opts.pushThrows) throw new Error('DNS error: ' + url); state.pushes.push({ url, text: o.payload }); return { getResponseCode: () => (opts.pushFails ? 500 : 200) }; } },
+    UrlFetchApp: {
+      fetch(url, o) {
+        if (opts.pushThrows) throw new Error('DNS error: ' + url);
+        // state.pushCodes: an array of codes used in order (then 201), or a function of the url; the value 'throw' makes the call fail.
+        if (o && o.payload !== undefined && !isSigned(o.payload)) throw new Error('Invalid payload: a plain Array of integers -128..127 is expected');
+        let code = opts.pushFails ? 500 : 201;
+        if (state.pushCodes) {
+          code = typeof state.pushCodes === 'function' ? state.pushCodes(url) : (state.pushCodes.length ? state.pushCodes.shift() : 201);
+          if (code === 'throw') throw new Error('DNS error: ' + url);
+        }
+        state.pushes.push({ url, text: o.payload, headers: o.headers, bytes: Array.isArray(o.payload) ? Buffer.from(o.payload.map(b => b & 255)) : undefined, options: o, code });
+        return { getResponseCode: () => code, getContentText: () => state.pushBody || '' };
+      },
+    },
     ScriptApp: { getProjectTriggers: () => state.triggers.slice(), deleteTrigger(t) { state.triggers = state.triggers.filter(x => x !== t); }, newTrigger: fn => ({ timeBased: () => ({ everyHours: () => ({ create() { state.triggers.push({ getHandlerFunction: () => fn }); } }) }) }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: t => ({ text: t, setMimeType() { return this; } }) },
     HtmlService: {},

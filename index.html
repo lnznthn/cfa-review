@@ -261,7 +261,7 @@ body.cbt .x-veil.x-hold{background:#DFE6E9}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.5.0';
+var VERSION = '1.6.0';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -884,6 +884,148 @@ function viewProgress() {
   h.push('</section>');
   return h.join('');
 }
+/* ---------- notifications ---------- */
+// State for this device's notification switch. Nothing here runs at page load: the probe starts when Settings opens,
+// and the permission prompt only ever comes from a tap on Turn on.
+var PU = { sub: undefined, key: '', keyP: null, busy: false, msg: '', results: null, probed: false };
+function pushIos() { var u = navigator.userAgent || ''; return /iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && (navigator.maxTouchPoints || 0) > 1); }
+function pushStandalone() { return navigator.standalone === true || !!(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches); }
+function pushCan() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+function pushPerm() { try { return Notification.permission; } catch (e) { return 'default'; } }
+function pushPaint() { var a = document.activeElement; if (a && /INPUT|TEXTAREA/.test(a.tagName || '')) return; render(); }
+function pushReady() {
+  return Promise.race([navigator.serviceWorker.ready, new Promise(function (res, rej) { setTimeout(function () { rej(new Error('The background worker is not running yet. Reload the app and try again.')); }, 4000); })]);
+}
+/** Resolves when the active worker reports this app's own version; otherwise asks for an update and rejects with a stop message. */
+function pushSwFresh(w) {
+  var want = 'cfa-review-v' + VERSION;
+  return new Promise(function (res, rej) {
+    var timer = 0, fin = false;
+    function stale() {
+      if (fin) return; fin = true; clearTimeout(timer);
+      try { w.update(); } catch (e) {}
+      rej({ stop: 'The app is still updating. Close it completely, open it again with signal, then tap Turn on.' });
+    }
+    try {
+      if (!w || !w.active) return stale();
+      var ch = new MessageChannel();
+      ch.port1.onmessage = function (ev) { if (fin) return; if (ev.data === want) { fin = true; clearTimeout(timer); res(); } else stale(); };
+      timer = setTimeout(stale, 3000);
+      w.active.postMessage({ t: 'version' }, [ch.port2]);
+    } catch (e) { stale(); }
+  });
+}
+/** The device name sent with subscribe: tells receivers apart (Brave, installed web app). At most 40 characters. */
+function pushLabel() {
+  var l = device();
+  if (navigator.brave) l += ' Brave'; else if (pushStandalone()) l += ' web app';
+  return l.slice(0, 40);
+}
+function pushKey() {
+  if (PU.key) return Promise.resolve(PU.key);
+  if (!PU.keyP) PU.keyP = call('pushkey').then(function (d) { PU.key = d && d.publicKey || ''; if (!PU.key) throw new Error('The sheet sent no push key'); return PU.key; }).finally(function () { PU.keyP = null; });
+  return PU.keyP;
+}
+function pushBytes(b64) {
+  var s = String(b64).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '=';
+  var raw = atob(s), out = new Uint8Array(raw.length);
+  for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+function pushSame(sub, bytes) {
+  var k = sub && sub.options && sub.options.applicationServerKey;
+  if (!k) return false;
+  var a = new Uint8Array(k); if (a.length !== bytes.length) return false;
+  for (var i = 0; i < a.length; i++) if (a[i] !== bytes[i]) return false;
+  return true;
+}
+/** Reads this device's current state and, when connected and online, fetches the push key ahead of the tap. */
+function pushProbe() {
+  if (!pushCan() || (pushIos() && !pushStandalone())) return;
+  pushReady().then(function (w) { try { w.update(); } catch (e) {} return w.pushManager.getSubscription(); })
+    .then(function (sub) { PU.sub = sub || null; }, function () { PU.sub = null; })
+    .then(pushPaint);
+  if (S.conn && !S.demo && !PU.key && navigator.onLine !== false && pushPerm() !== 'denied') pushKey().catch(function () {});
+}
+function pushFail(e) {
+  var m = e && e.message || '';
+  if (e && e.fromSheet) return /known push service/i.test(m) ? 'The sheet does not accept this browser\'s push service (' + m + ').' : 'The sheet said: ' + m;
+  if (navigator.onLine === false || (e && (e.name === 'TypeError' || e.name === 'AbortError'))) return 'Could not reach the sheet. Check the connection and try again.';
+  return m || 'Something went wrong. Try again.';
+}
+function pushOn() {
+  if (PU.busy) return;
+  // The permission call comes first, straight from the tap, before any network work.
+  var asked;
+  try { asked = Promise.resolve(Notification.requestPermission()); } catch (e) { asked = Promise.reject(e); }
+  PU.busy = true; PU.msg = 'Waiting for permission…'; pushPaint();
+  var made = null, bytes = null, w = null;
+  function done(msg) { PU.busy = false; PU.msg = msg; pushPaint(); }
+  asked.then(function (p) {
+    if (p !== 'granted') throw { stop: p === 'denied' ? 'Permission was denied, so notifications stay off. To change that, allow them in the device or browser settings.' : 'No permission was given, so notifications stay off. Tap Turn on to try again.' };
+    PU.msg = 'Turning on…'; pushPaint();
+    return Promise.all([pushKey(), pushReady().then(function (w) { return pushSwFresh(w).then(function () { return w; }); })]);
+  }).then(function (v) {
+    bytes = pushBytes(v[0]); w = v[1];
+    function go() { return w.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes }); }
+    return w.pushManager.getSubscription().then(function (old) {
+      if (old && pushSame(old, bytes)) return old;
+      var clear = old ? old.unsubscribe() : Promise.resolve();
+      return clear.then(function () { made = true; return go(); });
+    }).catch(function (e) {
+      if (e && e.name === 'InvalidStateError') return w.pushManager.getSubscription().then(function (o) { return o ? o.unsubscribe() : 0; }).then(function () { made = true; return go(); });
+      throw Object.assign(e || {}, { fromPush: true });
+    });
+  }).then(function (sub) {
+    PU.sub = sub;
+    return call('subscribe', { sub: sub.toJSON(), label: pushLabel(), origin: location.origin }).then(function (d) {
+      PU.results = null; done('Notifications are on for this device' + (d && d.label ? ' as ' + d.label : '') + '. Use Send test notification to check.');
+    }, function (e) {
+      return (made ? sub.unsubscribe().catch(function () {}) : Promise.resolve()).then(function () { PU.sub = null; done('Not turned on. ' + pushFail(e)); });
+    });
+  }).catch(function (e) {
+    if (e && e.stop) return done(e.stop);
+    if (e && e.fromPush && navigator.brave && (e.name === 'AbortError' || /push service/i.test(e.message || ''))) return done('In Brave, open Settings, then Privacy and security, turn on Use Google services for push messaging, then try again.');
+    done('Not turned on. ' + (e && e.fromPush ? 'The browser could not set up notifications' + (e.message ? ': ' + e.message : '.') : pushFail(e)));
+  });
+}
+function pushOff() {
+  if (PU.busy || !PU.sub) return;
+  var sub = PU.sub;
+  PU.busy = true; PU.msg = 'Turning off…'; pushPaint();
+  call('unsubscribe', { endpoint: sub.endpoint }).then(function () { return sub.unsubscribe(); }).then(function () {
+    PU.sub = null; PU.busy = false; PU.msg = 'Notifications are off for this device.'; pushPaint();
+  }, function (e) { PU.busy = false; PU.msg = 'Still on. ' + pushFail(e); pushPaint(); });
+}
+function pushTest() {
+  if (PU.busy) return;
+  PU.busy = true; PU.msg = 'Sending…'; PU.results = null; pushPaint();
+  call('pushtest').then(function (d) {
+    PU.results = (d && d.results) || []; PU.msg = PU.results.length ? '' : 'Nothing was sent.';
+  }, function (e) { PU.msg = /turn on notifications/i.test(e && e.message || '') ? 'Turn on notifications on a device first.' : pushFail(e); })
+    .then(function () { PU.busy = false; pushPaint(); });
+}
+function pushWords(c) {
+  c = Number(c);
+  return c >= 200 && c <= 299 ? 'accepted by the push service' : c === 0 ? 'could not reach the push service' : c === -1 ? 'not sent (error in the sheet script)' : (c === 404 || c === 410) ? 'no longer valid, removed' : 'refused (code ' + (isFinite(c) ? c : '?') + ')';
+}
+function viewNotify() {
+  var h = ['<section class="sec"><h2>Notifications</h2><div class="pad">'], dis = PU.busy ? ' disabled' : '';
+  if (pushIos() && !pushStandalone()) h.push('<p class="hint">On iPhone, add CFA Review to the Home Screen (Share, then Add to Home Screen) and open it from that icon. Notifications only work from there.</p>');
+  else if (!pushCan()) h.push('<p class="hint">Notifications are not supported in this browser.</p>');
+  else if (!S.conn) h.push('<p class="hint">Save the connection code above first, then come back here to turn notifications on.</p>');
+  else if (pushPerm() === 'denied') h.push('<p class="hint">Notifications are blocked for CFA Review on this device. Allow them in the device or browser settings, then come back.</p>');
+  else if (PU.sub === undefined) h.push('<p class="hint">Checking this device…</p>');
+  else {
+    h.push('<p>Notifications on this device: <b>' + (PU.sub ? 'On' : 'Off') + '</b></p>');
+    h.push('<div class="actions">' + (PU.sub ? '<button class="btn" data-a="pushoff"' + dis + '>Turn off on this device</button>' : '<button class="btn primary" data-a="pushon"' + dis + '>Turn on</button>') + '</div>');
+  }
+  if (S.conn) h.push('<div class="actions"><button class="tbtn" data-a="pushtest"' + dis + '>Send test notification</button></div>');
+  if (PU.msg) h.push('<p class="hint" role="status">' + esc(PU.msg) + '</p>');
+  (PU.results || []).forEach(function (r) { h.push('<p class="hint">' + esc((r.label || 'Device') + ' · ' + (r.host || 'unknown host') + ' · ' + pushWords(r.status) + (r.detail ? ' - ' + r.detail : '')) + '</p>'); });
+  h.push('</div></section>');
+  return h.join('');
+}
 function viewSettings() {
   var h = [];
   h.push('<section class="sec"><h2>Connection</h2><div class="pad">'
@@ -893,6 +1035,8 @@ function viewSettings() {
     + (S.err ? '<p class="hint">' + esc(S.err) + '</p>' : '')
     + '<p class="hint">' + pending() + ' change' + (pending() === 1 ? '' : 's') + ' waiting to sync. Last sync ' + esc(S.local.lastPull || 'never') + '. Packs on this device: ' + S.blocks.length + '.</p>'
     + '</div></section>');
+  if (!PU.probed) { PU.probed = true; setTimeout(pushProbe, 0); }
+  h.push(viewNotify());
   var th = theme();
   h.push('<section class="sec"><h2>Appearance</h2><div class="pad"><div class="pchips" role="group" aria-label="Appearance" style="margin:0">' + [['system', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) { return '<button class="pchip" data-a="theme" data-t="' + o[0] + '" aria-pressed="' + (th === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div><p class="hint">Saved on this device. The exam-style screen keeps the exam\'s own colours either way.</p></div></section>');
   if (DESK.matches) h.push('<section class="sec"><h2>This computer</h2><div class="pad"><p>Exam-style screen for sessions: <b>' + (examSkin() ? 'On' : 'Off') + '</b></p><p class="hint">Lays sessions out like the computer-based exam: section clock, navigator, flag, strike-out, highlight and section review. It applies from the next session you start.</p><div class="actions"><button class="btn" data-a="examui">' + (examSkin() ? 'Turn off' : 'Turn on') + '</button></div></div></section>');
@@ -1356,7 +1500,7 @@ document.addEventListener('click', function (ev) {
   var t = ev.target.closest('[data-a]'); if (!t || t.disabled) return;
   var a = t.getAttribute('data-a');
   if (S.sess && S.sess.x && /^x/.test(a) && xClick(a, t)) return;
-  if (a === 'tab') { S.tab = t.getAttribute('data-t'); render(); }
+  if (a === 'tab') { S.tab = t.getAttribute('data-t'); PU.probed = false; render(); }
   else if (a === 'begin') begin(t.getAttribute('data-m'), Number(t.getAttribute('data-n')) || 0);
   else if (a === 'theme') { save('cfa.theme', t.getAttribute('data-t')); applyTheme(); render(); }
   else if (a === 'examui') { save('cfa.examui', examSkin() ? 'off' : 'on'); render(); }
@@ -1397,6 +1541,9 @@ document.addEventListener('click', function (ev) {
     idb.clear(); location.reload();
   }
   else if (a === 'demo') startDemo();
+  else if (a === 'pushon') pushOn();
+  else if (a === 'pushoff') pushOff();
+  else if (a === 'pushtest') pushTest();
 });
 document.addEventListener('input', function (ev) { if (ev.target.id === 'cheatQ') { S.cheatQ = ev.target.value; render(); } });
 document.addEventListener('keydown', function (ev) {
