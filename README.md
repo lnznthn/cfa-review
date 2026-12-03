@@ -37,10 +37,24 @@ To host a copy, fork this repository and turn on GitHub Pages for the `main` bra
 | `Lesson Quizzes` | The owner lists modules; the app records scores | The newer `Updated` time wins. |
 | `Lesson State` | The app and chat lessons | B2:B8 lane pointers, written together; the newer B28 wins. B20 gets the measured minutes per lesson. B29 shows the last sync. Formula cells are never written. |
 | `Lesson Cheat Sheet` | The pack builder | Browsed in the app. |
+| `Pace Settings` | The owner | A:C: Setting, Value, Note. Read by label. Every number of the pace ledger is set here. |
+| `Pace Days` | The sheet script | One row per day from the start date to today. Rewritten when it changes. Never sent to the app. |
+| `Pace Marks` | The sheet script | The decisions already made, each with the figures it used. Only ever appended to. |
+| `Pace Now` | The sheet script | Today's figures as key and value, and the day decided through. |
+
+## Pace
+
+The pace ledger turns two finish-by dates into a number for today. It keeps two plan lines, a minimum line toward the later date and a target line toward the earlier one. Each line spreads the packs left over the days of its window, with a weight per day type, so a day with weight 0 asks for nothing. The daily numbers are rounded so that every week, and the whole line, add up to exactly the packs left.
+
+A day that ends short of the minimum puts the shortfall on a pile. A later day with more than its number pays the pile off, oldest first. A shortfall still on the pile after the set number of days is folded into the plan: both lines start again from the packs actually left, from the next day. The lines also start again on a set weekday. The target line always does; the minimum line only when the owner is ahead of it and the pile is empty, so it is never raised. After a decide-by date the target line is dropped unless the earlier window is booked. A streak counts the days with a finished pack, an answer in the log, or a quiz day. Review-only sittings keep the streak but are not sessions.
+
+Every number is a setting in the `Pace Settings` tab (the dates, the weights, the number of cure days, the re-base weekday, which statuses count as done). None live in the code, and the Note column says what each one means. As an invented illustration, weights of 3, 1 and 0 for weekdays, Saturday and Sunday with 2 cure days are what the tests use. Pace stays off until `Pace on` says yes. The packs left come from a named range, `CurrPacksLeft`; without it the status is `needs curriculum`.
+
+The script writes `Pace Days`, `Pace Marks` and `Pace Now`. It runs every time a device pushes its answers, and from **CFA Review > Update pace**. A problem in the ledger never stops a sync; it is written to the Status row of `Pace Now`. The ledger is replayed from the full log each run, and only `Pace Marks` and the `Decided through` day are kept between runs, so running it twice gives the same rows. The `pace` action returns the `Pace Now` block to a device that holds the key. Nothing in the app shows it yet, and the script sets up no timer.
 
 ## Updating
 
-The app updates itself the next time it opens with signal. When `apps-script/Code.gs` changes, paste the new file over the old one, run **CFA Review > Set up or repair**, then **Deploy > Manage deployments > Edit > Version: New version** so the web address stays the same.
+The app updates itself the next time it opens with signal. When `apps-script/Code.gs` changes, paste the new file over the old one, run **CFA Review > Set up or repair**, then **Deploy > Manage deployments > Edit > Version: New version** so the web address stays the same. Version 1.2.0 of the script adds the four pace tabs: **Set up or repair** creates them, empty, and never overwrites a value.
 
 ## Notifications
 

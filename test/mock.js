@@ -2,7 +2,7 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 function makeEnv(opts) {
   opts = opts || {};
-  const state = { sheets: {}, props: {}, pushes: [], now: opts.now || new Date('2026-11-23T00:00:00Z'), tz: 'Etc/GMT-8', triggers: [], pushCodes: opts.pushCodes || null, pushBody: opts.pushBody || '' };
+  const state = { sheets: {}, props: {}, pushes: [], now: opts.now || new Date('2026-11-23T00:00:00Z'), tz: 'Etc/GMT-8', triggers: [], names: {}, calls: { reads: 0, writes: 0 }, flushes: 0, sheetTz: opts.sheetTz || '', pushCodes: opts.pushCodes || null, pushBody: opts.pushBody || '' };
   const nodeCrypto = require('crypto');
   // Apps Script byte arrays are signed (-128..127); these two convert to and from Node buffers.
   // Strict: a string, or a plain Array of integers in -128..127 (no typed arrays, no 0..255 values), as the real services require.
@@ -26,11 +26,13 @@ function makeEnv(opts) {
       deleteRow(r) { sh.rows.splice(r - 1, 1); },
       getRange(r, c, nr, nc) {
         nr = nr || 1; nc = nc || 1;
+        const read = () => { grow(r + nr - 1, c + nc - 1); return sh.rows.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc)); };
+        const write = v => { grow(r + nr - 1, c + nc - 1); v.forEach((row, i) => row.forEach((x, j) => { sh.rows[r - 1 + i][c - 1 + j] = x; })); return api; };
         const api = {
-          getValues() { grow(r + nr - 1, c + nc - 1); return sh.rows.slice(r - 1, r - 1 + nr).map(row => row.slice(c - 1, c - 1 + nc)); },
-          getValue() { return api.getValues()[0][0]; },
-          setValues(v) { grow(r + nr - 1, c + nc - 1); v.forEach((row, i) => row.forEach((x, j) => { sh.rows[r - 1 + i][c - 1 + j] = x; })); return api; },
-          setValue(x) { return api.setValues([[x]]); },
+          getValues() { state.calls.reads++; return read(); },
+          getValue() { state.calls.reads++; return read()[0][0]; },
+          setValues(v) { state.calls.writes++; return write(v); },
+          setValue(x) { state.calls.writes++; return write([[x]]); },
           clearContent() { grow(Math.min(r + nr - 1, sh.rows.length), 1); for (let i = r - 1; i < Math.min(r - 1 + nr, sh.rows.length); i++) for (let j = c - 1; j < c - 1 + nc; j++) if (sh.rows[i][j] !== undefined) sh.rows[i][j] = ''; return api; },
           setFontWeight() { return api; }, setNumberFormat() { return api; }, setNumberFormats() { return api; },
         };
@@ -41,7 +43,8 @@ function makeEnv(opts) {
   const ss = {
     getSheetByName(n) { return state.sheets[n] ? sheet(n) : null; },
     insertSheet(n) { return sheet(n); },
-    getSpreadsheetTimeZone() { return state.tz; },
+    getSpreadsheetTimeZone() { return state.sheetTz || state.tz; },
+    getRangeByName(n) { const t = state.names[n]; return t ? sheet(t.sheet).getRange(t.row, t.col) : null; },
     getId() { return 'SHEET1'; },
   };
   const RealDate = Date;
@@ -50,7 +53,7 @@ function makeEnv(opts) {
   const ctx = {
     Date: FakeDate, JSON, Math, Number, String, Object, Array, RegExp, encodeURIComponent, Error,
     Logger: { log() {} },
-    SpreadsheetApp: { getActiveSpreadsheet: () => ss, getUi() { throw new Error('no ui'); } },
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, flush() { state.flushes++; }, getUi() { throw new Error('no ui'); } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in state.props ? state.props[k] : null), setProperty: (k, v) => { state.props[k] = String(v); }, deleteProperty: k => { delete state.props[k]; } }) },
     LockService: { getScriptLock: () => ({ waitLock() { if (state.lockBusy) throw new Error('Could not obtain lock'); }, releaseLock() {} }) },
     Session: { getScriptTimeZone: () => state.tz },
@@ -94,6 +97,9 @@ function makeEnv(opts) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8'), ctx);
   const api = {
     state, ctx,
+    nameRange(name, sheetName, row, col) { state.names[name] = { sheet: sheetName, row, col }; },
+    set(name, row, col, v) { sheet(name).getRange(row, col).setValues([[v]]); },
+    resetCalls() { state.calls.reads = 0; state.calls.writes = 0; },
     setNow(iso) { state.now = new RealDate(iso); },
     seed(name, rows) { const sh = sheet(name); rows.forEach((r, i) => sh.getRange(i + 1, 1, 1, r.length).setValues([r])); },
     append(name, row) { const sh = sheet(name); sh.getRange(sh.getLastRow() + 1, 1, 1, row.length).setValues([row]); },

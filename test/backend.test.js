@@ -496,8 +496,541 @@ test('i: a wrong key is refused for every new action', () => {
   assert.strictEqual(env.state.props.PUSH_SUB, undefined);
 });
 
-test('the version is 1.1.1', () => {
-  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.1.1');
+/* ---------- pace ledger (invented figures: weights 3/1/0, cure 2, dates in 2031) ---------- */
+
+const plain = x => JSON.parse(JSON.stringify(x));
+const PC = makeEnv().ctx;
+const PS = () => ({ on: true, start: '2031-03-03', laterBy: '2031-03-30', earlierBy: '2031-03-23', decideBy: '2031-03-31', booked: false, w: [3, 1, 0], cure: 2, dow: 1, keepLongest: true, keepMonth: true });
+const SESS = () => ({ '2031-03-03': 1, '2031-03-04': 4, '2031-03-05': 3, '2031-03-06': 4, '2031-03-07': 6, '2031-03-08': 2, '2031-03-10': 4 });
+const TODAY = '2031-03-11';
+function core(o) {
+  o = Object.assign({ st: PS(), sessions: SESS(), quiz: ['2031-03-09'], packs: 40, today: TODAY, hist: { marks: [], through: '' }, answers: ['2031-03-11'] }, o || {});
+  return plain(PC.paceCompute_(o.st, o.sessions, o.quiz, o.packs, o.today, o.hist, o.answers));
+}
+const cols = r => r.days.map(d => [d.date.slice(5), d.min, d.target, d.sessions, d.paid, d.opened, d.snapped, d.pile]);
+const realMarks = r => r.newMarks.filter(m => m.kind !== 'quiz');
+const sumDays = (line, from, to) => { let t = 0; for (let d = from; d <= to; d = PC.ymdAdd_(d, 1)) t += PC.paceDay_(line, d, [3, 1, 0]); return t; };
+
+test('pace: date helpers and the line arithmetic', () => {
+  assert.strictEqual(PC.ymdAdd_('2031-02-28', 1), '2031-03-01');
+  assert.strictEqual(PC.ymdAdd_('2031-03-01', -1), '2031-02-28');
+  assert.strictEqual(PC.ymdAdd_('2031-12-31', 1), '2032-01-01');
+  assert.strictEqual(PC.ymdDow_('2031-03-03'), 1);
+  assert.strictEqual(PC.ymdDow_('2031-03-09'), 0);
+  assert.strictEqual(PC.ymdDow_('2031-03-08'), 6);
+  assert.strictEqual(PC.ymdDiff_('2031-03-30', '2031-03-03'), 27);
+  const l = plain(PC.paceLine_('2031-03-03', '2031-03-30', 64, [3, 1, 0]));
+  assert.deepStrictEqual([l.Pi, l.T, l.rate], [64, 64, 1]);
+  assert.strictEqual(PC.paceLine_('2031-03-03', '2031-03-23', 64, [3, 1, 0]).T, 48);
+  assert.strictEqual(PC.paceLine_('2031-03-03', '2031-03-30', 64.3, [3, 1, 0]).Pi, 65);
+  assert.strictEqual(PC.paceLine_('2031-03-03', '2031-03-30', 64.0000000001, [3, 1, 0]).Pi, 64);
+  assert.strictEqual(PC.paceLine_('2031-03-03', '2031-03-30', 0, [3, 1, 0]).Pi, 0);
+  assert.strictEqual(PC.paceLine_('2031-03-30', '2031-03-03', 5, [3, 1, 0]).T, 0);
+  assert.strictEqual(PC.paceDay_(l, '2031-03-09', [3, 1, 0]), 0, 'a zero-weight day gets 0');
+  assert.strictEqual(PC.paceDay_(l, '2031-03-31', [3, 1, 0]), 0, 'days after the finish get 0');
+});
+
+test('pace: base scenario, row by row', () => {
+  const r = core();
+  assert.strictEqual(r.status, 'ok');
+  assert.deepStrictEqual(cols(r), [
+    ['03-03', 3, 4, 1, 0, 2, 0, 2], ['03-04', 3, 4, 4, 1, 0, 0, 1], ['03-05', 3, 4, 3, 0, 0, 1, 0], ['03-06', 4, 5, 4, 0, 0, 0, 0], ['03-07', 3, 4, 6, 0, 0, 0, 0],
+    ['03-08', 1, 2, 2, 0, 0, 0, 0], ['03-09', 0, 0, 0, 0, 0, 0, 0], ['03-10', 3, 5, 4, 0, 0, 0, 0], ['03-11', 3, 4, 0, 0, 0, 0, 0]]);
+  assert.strictEqual(r.days[0].marks, 'start');
+  assert.strictEqual(r.days[3].marks, 'snap');
+  assert.strictEqual(r.days[6].marks, 'quiz');
+  assert.strictEqual(r.days[7].marks, 'weekly min, weekly target');
+});
+
+test('pace: the snap mark and the weekly marks', () => {
+  const r = core(), marks = realMarks(r);
+  assert.deepStrictEqual(marks.map(m => [m.date.slice(5), m.kind, m.line]), [['03-03', 'start', 'both'], ['03-06', 'snap', 'both'], ['03-10', 'weekly', 'min'], ['03-10', 'weekly', 'target']]);
+  const start = marks[0], snap = marks[1], wmin = marks[2], wtgt = marks[3];
+  assert.deepStrictEqual([start.p, start.pi, start.finish, start.dayBefore, start.rateBefore], [64, 64, '2031-03-30/2031-03-23', '', '']);
+  assert.deepStrictEqual([snap.p, snap.T, snap.snapped, snap.dayBefore, snap.dayAfter], [56, 55, 1, 3, 4]);
+  assert.deepStrictEqual([wmin.p, wmin.T, wmin.dayBefore, wmin.dayAfter, wmin.rateBefore, wmin.rateAfter, wmin.finish], [44, 48, 3, 3, 1.02, 0.92, '2031-03-30']);
+  assert.deepStrictEqual([wtgt.p, wtgt.T, wtgt.finish], [44, 32, '2031-03-23']);
+  // the week 03-10..03-16 adds up to 15 on the new minimum line against 16 on the old one
+  assert.strictEqual(sumDays(PC.paceLine_('2031-03-10', '2031-03-30', 44, [3, 1, 0]), '2031-03-10', '2031-03-16'), 15);
+  assert.strictEqual(sumDays(PC.paceLine_('2031-03-06', '2031-03-30', 56, [3, 1, 0]), '2031-03-10', '2031-03-16'), 16);
+  assert.strictEqual(r.newMarks.length, 5);
+  assert.deepStrictEqual(r.newMarks[4], { date: '2031-03-09', kind: 'quiz', line: '-', p: '', pi: '', finish: '', dayBefore: '', dayAfter: '', rateBefore: '', rateAfter: '', snapped: '', note: 'quiz day', T: '' });
+});
+
+test('pace: today block', () => {
+  const n = core().now;
+  assert.deepStrictEqual([n.status, n.today, n.owedToday, n.minToday, n.targetToday, n.pileTotal, n.pile], ['ok', TODAY, 3, 3, 4, 0, []]);
+  assert.deepStrictEqual([n.streak, n.streakAtRisk, n.longestStreak, n.keptThisMonth, n.decidedThrough], [9, false, 9, 9, TODAY]);
+  assert.deepStrictEqual([n.minRate, n.targetRate, n.targetOn, n.laterDaysLeft, n.earlierDaysLeft, n.behindLater, n.behindEarlier], [0.92, 1.38, true, 20, 13, 2, 5]);
+  assert.deepStrictEqual(n.lastRebase, { date: '2031-03-10', kind: 'weekly', before: 3, after: 3 });
+  assert.strictEqual(core().through, TODAY);
+});
+
+test('pace: a clear variant (three sessions on the due day become four) opens no snap', () => {
+  const s = SESS(); s['2031-03-05'] = 4;
+  const r = core({ sessions: s, packs: 39 });
+  assert.deepStrictEqual([r.days[2].paid, r.days[2].pile, r.days[2].snapped], [1, 0, 0]);
+  assert.strictEqual(r.days[3].min, 3);
+  assert.ok(!realMarks(r).some(m => m.kind === 'snap'));
+});
+
+test('pace: every week and the whole line add up to the whole number of packs', () => {
+  const l = PC.paceLine_('2031-03-03', '2031-03-30', 64, [3, 1, 0]), t = PC.paceLine_('2031-03-03', '2031-03-23', 64, [3, 1, 0]);
+  assert.strictEqual(sumDays(l, '2031-03-03', '2031-03-09'), 16);
+  assert.strictEqual(sumDays(t, '2031-03-03', '2031-03-09'), 22);
+  assert.strictEqual(sumDays(l, '2031-03-03', '2031-03-30'), 64);
+  assert.strictEqual(sumDays(t, '2031-03-03', '2031-03-23'), 64);
+  for (const P of [1, 7, 13, 50, 64.2, 99]) for (const W of ['2031-03-12', '2031-03-23', '2031-04-02']) {
+    const x = PC.paceLine_('2031-03-03', W, P, [3, 1, 0]);
+    assert.strictEqual(sumDays(x, '2031-03-03', W), x.Pi, P + ' ' + W);
+  }
+});
+
+test('pace: a late session cannot undo a saved snap; before any run it prevents the snap', () => {
+  const first = core({ today: '2031-03-10', answers: [] });
+  assert.ok(realMarks(first).some(m => m.kind === 'snap'));
+  const base = core();
+  const s = SESS(); s['2031-03-05'] = 4;
+  const late = core({ sessions: s, packs: 39, hist: { marks: first.newMarks, through: first.through } });
+  assert.deepStrictEqual([late.days[2].paid, late.days[2].snapped, late.days[2].pile], [1, 0, 0]);
+  assert.deepStrictEqual(late.days.slice(3).map(d => [d.date, d.min, d.target]), base.days.slice(3).map(d => [d.date, d.min, d.target]));
+  assert.strictEqual(late.newMarks.length, 0);
+  assert.strictEqual(late.now.minToday, 3);
+  // the same session arriving before any run on 03-06
+  const early = core({ today: '2031-03-05', sessions: { '2031-03-03': 1, '2031-03-04': 4, '2031-03-05': 3 }, packs: 56, answers: [], quiz: [] });
+  const s2 = SESS(); s2['2031-03-05'] = 4;
+  const none = core({ sessions: s2, packs: 39, hist: { marks: early.newMarks, through: early.through } });
+  assert.ok(!realMarks(none).some(m => m.kind === 'snap'));
+  assert.ok(none.days.every(d => d.snapped === 0));
+  assert.strictEqual(none.days[3].min, 3);
+});
+
+test('pace: a quiz day keeps the streak and reduces nothing; without it the streak breaks', () => {
+  const r = core();
+  assert.deepStrictEqual([r.days[6].kept, r.days[6].quiz, r.days[6].min, r.days[6].owed], [true, true, 0, 0]);
+  const q2 = core({ quiz: [], answers: ['2031-03-11'] });
+  assert.deepStrictEqual([q2.days[6].streak, q2.days[7].streak, q2.now.streak, q2.now.longestStreak, q2.now.keptThisMonth], [0, 1, 2, 6, 8]);
+  assert.strictEqual(q2.newMarks.filter(m => m.kind === 'quiz').length, 0);
+  // a quiz on a day with owed work does not lower it
+  const q3 = core({ quiz: ['2031-03-11'], answers: [] });
+  assert.strictEqual(q3.now.owedToday, 3);
+  assert.strictEqual(q3.now.streakAtRisk, false);
+  // not kept today: the streak stays and is at risk
+  const q4 = core({ answers: [], quiz: ['2031-03-09'] });
+  assert.deepStrictEqual([q4.now.streak, q4.now.streakAtRisk], [8, true]);
+});
+
+test('pace: the earlier window is dropped when it is not booked by its decide-by day', () => {
+  const st = PS(); st.decideBy = '2031-03-07';
+  const r = core({ st });
+  const off = r.newMarks.filter(m => m.kind === 'target off');
+  assert.deepStrictEqual(off.map(m => [m.date, m.line]), [['2031-03-08', 'target']]);
+  assert.strictEqual(r.days[4].target, 4);
+  assert.ok(r.days.slice(5).every(d => d.target === null));
+  assert.deepStrictEqual([r.now.targetOn, r.now.targetToday, r.now.targetRate, r.now.earlierDaysLeft, r.now.behindEarlier], [false, null, null, null, null]);
+  assert.ok(!realMarks(r).some(m => m.kind === 'weekly' && m.line === 'target'));
+  const st2 = PS(); st2.decideBy = '2031-03-07'; st2.booked = true;
+  const b = core({ st: st2 });
+  assert.ok(!b.newMarks.some(m => m.kind === 'target off'));
+  assert.strictEqual(b.now.targetOn, true);
+  // once saved, the drop stands even if booked is set later
+  const again = core({ st: st2, hist: { marks: r.newMarks, through: r.through } });
+  assert.strictEqual(again.now.targetOn, false);
+  assert.deepStrictEqual(again.days, r.days);
+});
+
+test('pace: packs left may be a decimal; the raw value is stored and the whole number is used', () => {
+  const r = core({ packs: 40.3 });
+  const start = r.newMarks[0];
+  assert.deepStrictEqual([start.p, start.pi], [64.3, 65]);
+  assert.strictEqual(sumDays(PC.paceLine_('2031-03-03', '2031-03-30', 64.3, [3, 1, 0]), '2031-03-03', '2031-03-30'), 65);
+  assert.strictEqual(r.days[0].min, 4);
+  assert.strictEqual(r.now.status, 'ok');
+});
+
+test('pace: nothing before the start date opens arrears; before it the status is not started', () => {
+  const st = PS(); st.start = '2031-03-10';
+  const r = core({ st });
+  assert.strictEqual(r.days[0].date, '2031-03-10');
+  assert.strictEqual(r.newMarks.filter(m => m.kind === 'start')[0].p, 44);
+  assert.ok(r.days.every(d => d.opened === 0 && d.pile === 0));
+  assert.strictEqual(r.now.streak, 9, 'the streak uses all history');
+  const early = core({ today: '2031-03-02', sessions: {}, answers: [], quiz: ['2031-03-01'] });
+  assert.strictEqual(early.status, 'not started');
+  assert.deepStrictEqual([early.days, early.through], [[], '']);
+  assert.deepStrictEqual(early.newMarks.map(m => m.kind), ['quiz'], 'a quiz day is still saved');
+});
+
+test('pace: a second run with the first run\'s marks gives the same rows and no new marks', () => {
+  const a = core(), b = core({ hist: { marks: a.newMarks, through: a.through } });
+  assert.deepStrictEqual(b.days, a.days);
+  assert.deepStrictEqual(b.newMarks, []);
+  assert.deepStrictEqual(b.now, a.now);
+  // later the same day, with one more session: the frozen figures stay and only today's numbers move
+  const s = SESS(); s['2031-03-11'] = 2;
+  const c = core({ sessions: s, packs: 38, hist: { marks: a.newMarks, through: a.through } });
+  assert.strictEqual(c.newMarks.length, 0);
+  assert.deepStrictEqual([c.days[8].sessions, c.days[8].owed, c.now.owedToday], [2, 1, 1]);
+  assert.deepStrictEqual(c.days.slice(0, 8), a.days.slice(0, 8));
+  // marks keyed by date, kind and line are never made twice, even if the watermark is lost
+  const lost = core({ hist: { marks: a.newMarks, through: '' } });
+  assert.deepStrictEqual(lost.newMarks, []);
+  assert.deepStrictEqual(lost.days, a.days);
+});
+
+test('pace: the pile pays oldest first, shows in the block, and a cure of 0 snaps at the close of the day', () => {
+  const a = core({ today: '2031-03-04', sessions: { '2031-03-03': 1, '2031-03-04': 4 }, packs: 59, answers: [], quiz: [] });
+  assert.deepStrictEqual(a.now.pile, [['2031-03-03', '2031-03-05', 1]]);
+  assert.deepStrictEqual([a.now.pileTotal, a.days[1].paid, a.now.owedToday], [1, 1, 0]);
+  const b = core({ today: '2031-03-04', sessions: { '2031-03-03': 1, '2031-03-04': 3 }, packs: 60, answers: [], quiz: [] });
+  assert.deepStrictEqual([b.now.pile, b.now.owedToday], [[['2031-03-03', '2031-03-05', 2]], 0], 'today never opens arrears');
+  const st = PS(); st.cure = 0;
+  const c = core({ st, today: '2031-03-05', sessions: { '2031-03-03': 1, '2031-03-04': 3 }, packs: 60, answers: [], quiz: [] });
+  assert.deepStrictEqual(c.days.map(d => [d.opened, d.snapped, d.pile]), [[2, 2, 0], [1, 1, 0], [0, 0, 0]]);
+  assert.deepStrictEqual(c.days.map(d => d.marks), ['start', 'snap', 'snap'], 'each snap re-bases the next day');
+});
+
+test('pace: a run split in two at any day gives the same days and marks as one run', () => {
+  const full = core(), key = m => [m.date, m.kind, m.line, m.p, m.finish].join('|');
+  for (let c = 3; c <= 10; c++) {
+    const day = '2031-03-' + String(c).padStart(2, '0'), sess = {};
+    let used = 0;
+    Object.keys(SESS()).forEach(d => { if (d <= day) { sess[d] = SESS()[d]; used += sess[d]; } });
+    const one = core({ today: day, sessions: sess, packs: 64 - used, answers: [], quiz: ['2031-03-09'].filter(q => q <= day) });
+    const two = core({ hist: { marks: one.newMarks, through: one.through } });
+    assert.deepStrictEqual(two.days, full.days, 'split at ' + day);
+    assert.deepStrictEqual(one.newMarks.concat(two.newMarks).map(key).sort(), full.newMarks.map(key).sort(), 'marks, split at ' + day);
+    assert.deepStrictEqual(two.now.pile, []);
+  }
+});
+
+test('pace: a changed finish-by date re-bases both lines once, today', () => {
+  const a = core(), st = PS(); st.laterBy = '2031-04-06';
+  const b = core({ st, hist: { marks: a.newMarks, through: a.through } });
+  const d = b.newMarks.filter(m => m.kind === 'dates');
+  assert.deepStrictEqual(d.map(m => [m.date, m.line, m.finish]), [[TODAY, 'both', '2031-04-06/2031-03-23']]);
+  assert.strictEqual(b.days[8].marks, 'dates');
+  const c = core({ st, hist: { marks: a.newMarks.concat(b.newMarks), through: b.through } });
+  assert.deepStrictEqual(c.newMarks, []);
+  assert.deepStrictEqual(c.days, b.days);
+});
+
+test('pace: the weekly rule never raises the minimum line and waits for an empty pile', () => {
+  // behind the line on the re-base day: the minimum keeps its line, the target re-bases
+  const s = { '2031-03-03': 3, '2031-03-04': 3, '2031-03-05': 3, '2031-03-06': 3, '2031-03-07': 3, '2031-03-08': 1 };
+  const r = core({ sessions: s, packs: 64 - 16 + 0, today: '2031-03-10', answers: [] });
+  assert.ok(!r.newMarks.some(m => m.kind === 'weekly' && m.line === 'min'));
+  assert.ok(r.newMarks.some(m => m.kind === 'weekly' && m.line === 'target'));
+  // a pile that is not empty also blocks it
+  const t = { '2031-03-09': 0, '2031-03-10': 9 };
+  const p = core({ sessions: t, packs: 55, today: '2031-03-10', answers: [] });
+  assert.ok(!p.newMarks.some(m => m.kind === 'weekly' && m.line === 'min'));
+});
+
+test('pace: done when no packs are left; settings problems give a status and no ledger', () => {
+  const d = core({ packs: 0 });
+  assert.deepStrictEqual([d.status, d.now.owedToday, d.now.minToday, d.now.targetToday], ['done', 0, 0, 0]);
+  const st = PS(); st.start = null; st.cure = null; st.w = [3, null, 0];
+  const m = core({ st });
+  assert.strictEqual(m.status, 'needs settings: Start date, Weight Saturday, Cure days');
+  assert.deepStrictEqual([m.days, m.newMarks, m.missing.length], [[], [], 3]);
+  const off = PS(); off.on = false;
+  assert.strictEqual(core({ st: off }).status, 'off');
+  const b = PS(); b.w = [0, 0, 0];
+  assert.strictEqual(core({ st: b }).status, 'bad settings');
+  const e = PS(); e.laterBy = '2031-03-01';
+  assert.strictEqual(core({ st: e }).status, 'bad settings');
+  assert.strictEqual(core({ packs: null }).status, 'needs curriculum');
+  assert.strictEqual(core({ packs: '' }).status, 'needs curriculum');
+  const bk = PS(); bk.booked = null;
+  assert.strictEqual(core({ st: bk }).status, 'needs settings: Earlier window booked');
+  const dw = PS(); dw.dow = null;
+  assert.strictEqual(core({ st: dw }).status, 'needs settings: Re-base weekday');
+});
+
+test('pace: keep flags decide whether the longest run and the month count show after a reset', () => {
+  const st = PS(); st.keepLongest = false; st.keepMonth = false;
+  const r = core({ st, today: '2031-03-13', answers: [], quiz: [] });
+  assert.deepStrictEqual([r.now.streak, r.now.longestStreak, r.now.keptThisMonth], [0, null, null]);
+  const ok = core({ today: '2031-03-13', answers: [], quiz: [] });
+  assert.deepStrictEqual([ok.now.streak, ok.now.longestStreak, ok.now.keptThisMonth], [0, 6, 7]);
+  const alive = core({ st });
+  assert.deepStrictEqual([alive.now.longestStreak, alive.now.keptThisMonth], [9, 9]);
+});
+
+test('pace: the core is fast on a 2,000-row log over 400 days and makes no Apps Script calls', () => {
+  const today = '2032-04-15', start = PC.ymdAdd_(today, -399), sess = {}, answers = [];
+  for (let i = 0; i < 400; i++) { const d = PC.ymdAdd_(start, i); if (i % 3) sess[d] = 1 + (i % 4); for (let j = 0; j < 5; j++) answers.push(d); }
+  const st = PS(); st.start = start; st.laterBy = PC.ymdAdd_(today, 60); st.earlierBy = PC.ymdAdd_(today, 20); st.decideBy = PC.ymdAdd_(today, 30);
+  assert.strictEqual(answers.length, 2000);
+  const t0 = process.hrtime.bigint();
+  const r = plain(PC.paceCompute_(st, sess, [], 700, today, { marks: [], through: '' }, answers));
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  assert.strictEqual(r.days.length, 400);
+  assert.ok(ms < 100, ms + ' ms');
+  const again = plain(PC.paceCompute_(st, sess, [], 700, today, { marks: r.newMarks, through: r.through }, answers));
+  assert.deepStrictEqual(again.days, r.days);
+  const src = PC.paceCompute_.toString();
+  assert.ok(!/SpreadsheetApp|Utilities|Session|PropertiesService|sheet_\(|nowText_|fmt_|tz_\(|new Date\(\)/.test(src));
+});
+
+test('pace: settings are read by label; blanks take only the structural defaults', () => {
+  const rows = [['Setting', 'Value', 'Note'], ['Weight weekday', 3, ''], ['Weight Saturday', '1', ''], ['Weight Sunday', 0, ''], ['Cure days', 2, ''], ['Pace on', 'Yes', ''],
+    ['Start date', '2031-03-03', ''], ['Later window finish by', new Date('2031-03-29T16:00:00Z'), ''], ['Earlier window finish by', '2031-03-23', ''], ['Earlier window decide by', '2031-03-31', ''],
+    ['Earlier window booked', 'No', ''], ['Done statuses', ' Learned ,Mastered', '']];
+  const st = plain(PC.paceParse_(rows));
+  assert.deepStrictEqual(st, { on: true, start: '2031-03-03', laterBy: '2031-03-30', earlierBy: '2031-03-23', decideBy: '2031-03-31', booked: false, w: [3, 1, 0], cure: 2, dow: 1, done: 'Learned ,Mastered', keepLongest: true, keepMonth: true });
+  const bad = plain(PC.paceParse_([['Re-base weekday', 'Someday'], ['Cure days', '2.5'], ['Weight weekday', -1], ['Pace on', 'maybe']]));
+  assert.deepStrictEqual([bad.dow, bad.cure, bad.w[0], bad.on], [null, null, null, false]);
+  assert.strictEqual(plain(PC.paceParse_([['Re-base weekday', 'wednesday']])).dow, 3);
+  assert.strictEqual(plain(PC.paceParse_([['Keep longest after reset', 'no'], ['Keep month count after reset', 'No']])).keepLongest, false);
+});
+
+/* ---- the sheet side ---- */
+
+const BASE_SET = { 'Pace on': 'yes', 'Start date': '2031-03-03', 'Later window finish by': '2031-03-30', 'Earlier window finish by': '2031-03-23', 'Earlier window decide by': '2031-03-31',
+  'Earlier window booked': 'no', 'Weight weekday': 3, 'Weight Saturday': 1, 'Weight Sunday': 0, 'Cure days': 2, 'Re-base weekday': 'Mon', 'Done statuses': 'Learned, Mastered' };
+const asDate = ymd => new Date(Date.parse(ymd + 'T00:00:00Z') - 8 * 3600 * 1000); // midnight in the test zone
+function setPace(env, vals) {
+  const sh = env.state.sheets['Pace Settings'];
+  Object.keys(vals).forEach(label => { const i = sh.rows.findIndex(r => r[0] === label); assert.ok(i > 0, label); sh.rows[i][1] = vals[label]; });
+}
+function paceWorld(o) {
+  o = Object.assign({ now: '2031-03-11T04:00:00Z', sessions: SESS(), quiz: ['2031-03-09'], answers: ['2031-03-11'], packs: 40, set: BASE_SET, dates: 'text' }, o || {});
+  const env = fresh({ now: new Date(o.now), sheetTz: o.sheetTz });
+  ['Lesson Progress', 'Lesson Log', 'Lesson Quizzes'].forEach(n => { env.state.sheets[n].rows.length = 0; });
+  const D = o.dates === 'objects' ? asDate : x => x;
+  let n = 0; const prog = [['ID', 'Topic', 'Outcome (short)', 'Status', 'Step', 'Learned on', 'Reviews correct', 'Next review', 'Misses', 'Notes', 'Updated']];
+  Object.keys(o.sessions).forEach(d => { for (let i = 0; i < o.sessions[d]; i++) prog.push(['1.1.' + (++n), 'T', 'O', 'Learned', '6', D(d), 0, '', 0, '', '']); });
+  (o.extraProgress || []).forEach(r => prog.push(r));
+  env.seed('Lesson Progress', prog);
+  env.seed('Lesson Log', [['Date', 'ID', 'Kind', 'Result', 'Lane', 'Note', 'Event ID', 'Picked']].concat(o.answers.map((d, i) => [D(d), '1.1.1', 'review', 'correct', 'A', '', 'ev' + i, ''])));
+  env.seed('Lesson Quizzes', [['Module ID', 'Topic', 'Module', 'Bank questions', 'Status', 'Last score %', 'Correct', 'Attempted on', 'Notes', 'Updated']].concat(o.quiz.map((d, i) => ['1.' + (i + 1), 'T', 'M', 10, 'Cleared', 80, 8, D(d), '', ''])));
+  if (o.packs !== null) { env.set('Curriculum', 2, 2, o.packs); env.nameRange('CurrPacksLeft', 'Curriculum', 2, 2); }
+  const set = Object.assign({}, o.set);
+  if (o.dates === 'objects') ['Start date', 'Later window finish by', 'Earlier window finish by', 'Earlier window decide by'].forEach(k => { if (set[k]) set[k] = asDate(set[k]); });
+  setPace(env, set);
+  return env;
+}
+const daysOf = env => env.rows('Pace Days').slice(1);
+const asRows = r => r.days.map(d => [d.date, d.min, d.target === null ? '' : d.target, d.sessions, d.met, d.owed, d.paid, d.opened, d.snapped, d.pile, d.kept ? 'yes' : '', d.quiz ? 'yes' : '', d.streak, d.marks]);
+
+test('pace: setup creates the four tabs with labels and no values, and never overwrites a value', () => {
+  const env = fresh();
+  assert.deepStrictEqual(env.rows('Pace Settings')[0], ['Setting', 'Value', 'Note']);
+  const labels = env.rows('Pace Settings').slice(1).map(r => r[0]);
+  assert.deepStrictEqual(labels, ['Pace on', 'Start date', 'Later window finish by', 'Earlier window finish by', 'Earlier window decide by', 'Earlier window booked', 'Weight weekday', 'Weight Saturday', 'Weight Sunday',
+    'Cure days', 'Re-base weekday', 'Done statuses', 'Keep longest after reset', 'Keep month count after reset']);
+  assert.ok(env.rows('Pace Settings').slice(1).every(r => r[1] === '' && r[2].length > 10));
+  assert.ok(env.rows('Pace Settings').slice(1).every(r => !/\d{4}-\d\d-\d\d/.test(r[2])), 'no example dates in the notes');
+  assert.deepStrictEqual(env.rows('Pace Days'), [['Date', 'Min due', 'Target due', 'Sessions', 'Met', 'Owed', 'Paid to pile', 'Opened', 'Snapped', 'Pile after', 'Kept', 'Quiz', 'Streak after', 'Marks']]);
+  assert.strictEqual(env.rows('Pace Marks')[0].length, 13);
+  assert.strictEqual(env.rows('Pace Marks')[0][3], 'Packs left (raw)');
+  const now = env.rows('Pace Now');
+  assert.deepStrictEqual(now.slice(1).map(r => r[0]), ['Status', 'Today', 'Owed today', 'Min today', 'Target today', 'Pile total', 'Pile', 'Streak', 'Streak at risk', 'Longest streak', 'Days kept this month',
+    'Min rate', 'Target rate', 'Target on', 'Later window days left', 'Earlier window days left', 'Behind later line', 'Behind earlier line', 'Last re-base', 'Decided through', 'Updated', 'Hash']);
+  assert.ok(now.slice(1).every(r => !r[1]));
+  setPace(env, { 'Cure days': 7, 'Pace on': 'yes' });
+  env.state.sheets['Pace Now'].rows[1][1] = 'kept';
+  env.ctx.setup();
+  assert.strictEqual(env.state.sheets['Pace Settings'].rows[10][1], 7);
+  assert.strictEqual(env.state.sheets['Pace Now'].rows[1][1], 'kept');
+  assert.strictEqual(env.rows('Pace Settings').length, 15);
+  // a settings tab that already has some labels in another order keeps its rows and gets the rest
+  const e2 = makeEnv(); e2.seed('Pace Settings', [['Setting', 'Value', 'Note'], ['Cure days', 5, 'mine'], ['', '', ''], ['Pace on', 'yes', '']]);
+  e2.ctx.ensurePaceTabs_();
+  const rows = e2.state.sheets['Pace Settings'].rows;
+  assert.deepStrictEqual([rows[1][0], rows[1][1], rows[1][2], rows[3][1]], ['Cure days', 5, 'mine', 'yes']);
+  assert.strictEqual(rows.filter(r => r[0] === 'Cure days').length, 1);
+  assert.strictEqual(rows.filter(r => r[0] === 'Pace on').length, 1);
+  assert.strictEqual(e2.rows('Pace Settings').length, 15);
+});
+
+test('pace: the wrapper reads the sheet, writes Days, Marks and Now, and matches the core', () => {
+  const env = paceWorld();
+  env.resetCalls();
+  const now = plain(env.ctx.paceRun_());
+  assert.ok(env.state.calls.reads <= 7 && env.state.calls.writes <= 3, JSON.stringify(env.state.calls));
+  assert.strictEqual(env.state.flushes, 1);
+  const exp = core();
+  assert.deepStrictEqual(daysOf(env), asRows(exp));
+  assert.strictEqual(now.status, 'ok');
+  const marks = env.rows('Pace Marks').slice(1);
+  assert.deepStrictEqual(marks.map(r => [r[0], r[1], r[2]]), [['2031-03-03', 'start', 'both'], ['2031-03-06', 'snap', 'both'], ['2031-03-10', 'weekly', 'min'], ['2031-03-10', 'weekly', 'target'], ['2031-03-09', 'quiz', '-']]);
+  assert.deepStrictEqual(marks[1].slice(3, 11), [56, 56, '2031-03-30/2031-03-23', 3, 4, 1, 1.02, 1]);
+  assert.deepStrictEqual(marks[2].slice(3, 11), [44, 44, '2031-03-30', 3, 3, 1.02, 0.92, '']);
+  assert.ok(/^2031-03-11 12:00:00$/.test(marks[0][12]));
+  const r = env.post({ action: 'pace' });
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual(Object.keys(r.data), ['status', 'today', 'owedToday', 'minToday', 'targetToday', 'pileTotal', 'pile', 'streak', 'streakAtRisk', 'longestStreak', 'keptThisMonth', 'minRate', 'targetRate', 'targetOn',
+    'laterDaysLeft', 'earlierDaysLeft', 'behindLater', 'behindEarlier', 'lastRebase', 'decidedThrough', 'updated', 'hash']);
+  const d = r.data;
+  assert.deepStrictEqual([d.status, d.today, d.owedToday, d.minToday, d.targetToday, d.pileTotal, d.pile, d.streak, d.streakAtRisk, d.longestStreak, d.keptThisMonth],
+    ['ok', TODAY, 3, 3, 4, 0, [], 9, false, 9, 9]);
+  assert.deepStrictEqual([d.minRate, d.targetRate, d.targetOn, d.laterDaysLeft, d.earlierDaysLeft, d.behindLater, d.behindEarlier, d.decidedThrough], [0.92, 1.38, true, 20, 13, 2, 5, TODAY]);
+  assert.deepStrictEqual(d.lastRebase, { date: '2031-03-10', kind: 'weekly', before: 3, after: 3 });
+  assert.ok(/^2031-03-11 12:00:00$/.test(d.updated) && /^[0-9a-f]{32}$/.test(d.hash));
+});
+
+test('pace: a second run changes nothing, writes only Pace Now, and leaves Days untouched', () => {
+  const env = paceWorld();
+  env.ctx.paceRun_();
+  const days = JSON.stringify(env.state.sheets['Pace Days']), marks = JSON.stringify(env.state.sheets['Pace Marks']);
+  env.resetCalls();
+  env.ctx.paceRun_();
+  assert.strictEqual(env.state.calls.writes, 1, 'only the Pace Now column');
+  assert.ok(env.state.calls.reads <= 7);
+  assert.strictEqual(JSON.stringify(env.state.sheets['Pace Days']), days);
+  assert.strictEqual(JSON.stringify(env.state.sheets['Pace Marks']), marks);
+  assert.strictEqual(env.rows('Pace Marks').length, 6);
+  // a new session changes Days and writes it again; the old marks stay
+  env.append('Lesson Progress', ['1.1.90', 'T', 'O', 'Learned', '6', '2031-03-11', 0, '', 0, '', '']);
+  env.set('Curriculum', 2, 2, 39);
+  env.resetCalls();
+  env.ctx.paceRun_();
+  assert.strictEqual(env.state.calls.writes, 2);
+  assert.strictEqual(daysOf(env)[8][3], 1);
+  assert.strictEqual(daysOf(env)[8][5], 2);
+  assert.strictEqual(env.rows('Pace Marks').length, 6);
+});
+
+test('pace: the same figures come out when sheet dates are Date objects', () => {
+  const env = paceWorld({ dates: 'objects' });
+  env.ctx.paceRun_();
+  assert.deepStrictEqual(daysOf(env), asRows(core()));
+  assert.strictEqual(env.post({ action: 'pace' }).data.today, TODAY);
+  assert.strictEqual(env.rows('Pace Marks').length, 6);
+  env.ctx.paceRun_();
+  assert.strictEqual(env.rows('Pace Marks').length, 6);
+});
+
+test('pace: a pack ID on two Progress rows counts once, at its earliest date; repeated log days count once', () => {
+  const env = paceWorld({ answers: ['2031-03-11', '2031-03-11', '2031-03-11'], extraProgress: [['1.1.1', 'T', 'O', 'Mastered', '6', '2031-03-09', 0, '', 0, '', ''], ['1.1.2', 'T', 'O', 'Learned', '6', '2031-03-08', 0, '', 0, '', ''],
+    ['1.1.95', 'T', 'O', 'Learned', '6', '', 0, '', 0, '', ''], ['1.1.96', 'T', 'O', 'In progress', '3', '2031-03-09', 0, '', 0, '', '']] });
+  env.ctx.paceRun_();
+  const days = daysOf(env);
+  assert.deepStrictEqual(days.map(r => r[3]), [1, 4, 3, 4, 6, 2, 0, 4, 0], 'the session count per day is unchanged');
+  assert.strictEqual(env.post({ action: 'pace' }).data.streak, 9);
+  // an earlier second date moves the session
+  const e2 = paceWorld({ extraProgress: [['1.1.1', 'T', 'O', 'Learned', '6', '2031-03-02', 0, '', 0, '', '']] });
+  e2.ctx.paceRun_();
+  assert.deepStrictEqual(daysOf(e2).map(r => r[3]).slice(0, 3), [0, 4, 3]);
+});
+
+test('pace: done statuses come from the settings, else from the Curriculum tab, else from the script list', () => {
+  const set = Object.assign({}, BASE_SET); delete set['Done statuses'];
+  const env = paceWorld({ set });
+  env.set('Curriculum', 13, 18, 'Learned, Mastered');
+  env.ctx.paceRun_();
+  assert.deepStrictEqual(daysOf(env), asRows(core()));
+  env.resetCalls();
+  env.ctx.paceRun_();
+  assert.ok(env.state.calls.reads <= 8, 'one extra read when the statuses come from the Curriculum tab: ' + env.state.calls.reads);
+  const e2 = paceWorld({ set });
+  e2.ctx.paceRun_();
+  assert.deepStrictEqual(daysOf(e2), asRows(core()), 'the script list covers Learned and Mastered');
+  const e3 = paceWorld({ set });
+  e3.set('Curriculum', 13, 18, 'Mastered');
+  e3.ctx.paceRun_();
+  assert.notDeepStrictEqual(daysOf(e3), asRows(core()));
+});
+
+test('pace: the day flips at midnight in the sheet time zone', () => {
+  const a = paceWorld({ now: '2031-03-11T15:59:00Z' });
+  a.ctx.paceRun_();
+  assert.strictEqual(a.post({ action: 'pace' }).data.today, '2031-03-11');
+  assert.strictEqual(daysOf(a).length, 9);
+  const b = paceWorld({ now: '2031-03-11T16:01:00Z' });
+  b.ctx.paceRun_();
+  assert.strictEqual(b.post({ action: 'pace' }).data.today, '2031-03-12');
+  assert.strictEqual(daysOf(b).length, 10);
+  assert.strictEqual(daysOf(b)[9][0], '2031-03-12');
+  const c = paceWorld({ sheetTz: 'Other/Zone' });
+  c.ctx.paceRun_();
+  assert.ok(/time zones differ/.test(c.post({ action: 'pace' }).data.status));
+  assert.ok(/^ok/.test(c.post({ action: 'pace' }).data.status));
+});
+
+test('pace: off, missing settings and a missing curriculum cell write the status and nothing else', () => {
+  const off = paceWorld({ set: Object.assign({}, BASE_SET, { 'Pace on': '' }) });
+  off.resetCalls();
+  off.ctx.paceRun_();
+  assert.strictEqual(off.state.calls.writes, 1);
+  assert.strictEqual(off.rows('Pace Now')[1][1], 'off');
+  assert.strictEqual(off.rows('Pace Days').length, 1);
+  assert.strictEqual(off.rows('Pace Marks').length, 1);
+  const miss = paceWorld({ set: { 'Pace on': 'yes', 'Cure days': 2 } });
+  miss.ctx.paceRun_();
+  assert.strictEqual(miss.rows('Pace Now')[1][1], 'needs settings: Start date, Later window finish by, Earlier window finish by, Earlier window decide by, Earlier window booked, Weight weekday, Weight Saturday, Weight Sunday');
+  assert.strictEqual(miss.rows('Pace Days').length, 1);
+  const cur = paceWorld({ packs: null });
+  cur.ctx.paceRun_();
+  assert.strictEqual(cur.rows('Pace Now')[1][1], 'needs curriculum');
+  assert.strictEqual(cur.rows('Pace Days').length, 1);
+  const blank = paceWorld({ packs: '' });
+  blank.ctx.paceRun_();
+  assert.strictEqual(blank.rows('Pace Now')[1][1], 'needs curriculum');
+  const early = paceWorld({ now: '2031-03-01T04:00:00Z', quiz: ['2031-02-27'], sessions: {}, answers: [] });
+  early.ctx.paceRun_();
+  assert.strictEqual(early.rows('Pace Now')[1][1], 'not started');
+  assert.deepStrictEqual(early.rows('Pace Marks').slice(1).map(r => [r[0], r[1]]), [['2031-02-27', 'quiz']]);
+});
+
+test('pace: a sync runs it, a pace error never breaks the sync, and pull is unchanged', () => {
+  const env = paceWorld();
+  const pulled = env.post({ action: 'pull' });
+  assert.strictEqual(env.rows('Pace Days').length, 1, 'a pull does not run the ledger');
+  assert.ok(!('pace' in pulled.data));
+  const r = env.post({ action: 'push', device: 'iPhone', events: [ev('p1aaaaaa', { date: '2031-03-11' })] });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.data.merged.events, 1);
+  assert.strictEqual(env.rows('Pace Days').length, 10);
+  assert.strictEqual(env.rows('Pace Now')[1][1], 'ok');
+  assert.deepStrictEqual(Object.keys(r.data).sort(), Object.keys(pulled.data).concat(['merged']).sort());
+  // a failure inside the ledger goes to the status cell
+  const bad = paceWorld();
+  delete bad.state.sheets['Pace Marks'];
+  const r2 = bad.post({ action: 'push', events: [ev('p2aaaaaa', { date: '2031-03-11' })] });
+  assert.strictEqual(r2.ok, true);
+  assert.strictEqual(r2.data.merged.events, 1);
+  assert.ok(/^error: Missing tab: Pace Marks/.test(bad.rows('Pace Now')[1][1]), bad.rows('Pace Now')[1][1]);
+  // and so does a missing settings tab, even with Pace Now out of reach
+  const worse = paceWorld();
+  delete worse.state.sheets['Pace Settings']; delete worse.state.sheets['Pace Now'];
+  assert.strictEqual(worse.post({ action: 'push', events: [] }).ok, true);
+});
+
+test('pace: the action is read only, sits behind the key check, and the menu item runs the ledger', () => {
+  const env = paceWorld();
+  const wrong = JSON.parse(env.ctx.doPost({ postData: { contents: JSON.stringify({ key: 'nope', action: 'pace' }) } }).text);
+  assert.deepStrictEqual([wrong.ok, wrong.auth], [false, true]);
+  env.resetCalls();
+  const r = env.post({ action: 'pace' });
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.data.status, '');
+  assert.strictEqual(env.state.calls.writes, 0, 'nothing was written');
+  assert.strictEqual(env.state.calls.reads, 1);
+  assert.strictEqual(env.state.flushes, 0);
+  let shown = null;
+  env.ctx.dialog_ = (title, html) => { shown = [title, html]; };
+  env.ctx.paceFromMenu();
+  assert.strictEqual(shown[0], 'Pace');
+  assert.ok(/Status: ok/.test(shown[1]) && /Owed today: 3/.test(shown[1]), shown[1]);
+  assert.strictEqual(env.rows('Pace Days').length, 10);
+  assert.strictEqual(env.post({ action: 'pace' }).data.owedToday, 3);
+  assert.strictEqual(env.state.triggers.length, 0, 'no trigger is created');
+});
+
+test('pace: the added code uses none of the services Apps Script lacks, and no random numbers', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
+  const block = src.slice(src.indexOf('/* ---------- pace ledger ---------- */'), src.indexOf('/* ---------- web app ---------- */'));
+  assert.ok(block.length > 5000);
+  assert.deepStrictEqual(block.match(/\b(URL|TextEncoder|TextDecoder|crypto|Buffer|atob|btoa|fetch|setTimeout|setInterval|Math\.random)\b/g), null);
+  assert.deepStrictEqual(block.match(/\b(let|const|class)\s|=>|`|[A-Za-z0-9_)\]]\s*\*\*\s*[A-Za-z0-9_(]|\?\.|\?\?|\.\.\./g), null);
+});
+
+test('the version is 1.2.0', () => {
+  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.2.0');
 });
 test('Code.gs holds only syntax the Apps Script editor parses (no BigInt literals, arrows, backticks, let/const/class)', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');

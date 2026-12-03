@@ -28,9 +28,15 @@
  *   Randomness: not the built-in pseudo-random generator. rand_ takes HMAC-SHA256, keyed with a salt kept in the script property PUSH_SALT, over eight fresh
  *   UUIDs, the clock and a call counter, and stretches that with a counter for more than 32 bytes. Private scalars outside 1..n-1 are redrawn.
  *
+ * Pace ledger (version 1.2.0)
+ *   Two plan lines toward two finish-by dates give a daily number; missed sessions wait on a pile for a set number of days and are then folded into the plan;
+ *   a streak counts the days the owner studied. Every number is a setting in the Pace Settings tab. The script writes Pace Days, Pace Marks and Pace Now,
+ *   on every push sync and from the menu item Update pace; the read-only action pace returns the Pace Now block. Pace Marks holds the decisions already made
+ *   (each with the figures it used), so a replay of the whole log gives the same rows. paceCompute_ is a pure function; paceRun_ is the only one that reads or writes sheets.
+ *
  * No names, links or content live in this file. The key lives in the script properties.
  */
-var VERSION_ = '1.1.1';
+var VERSION_ = '1.2.0';
 var MAX_BODY_ = 400000;
 var T_ = { state: 'Lesson State', packs: 'Lesson Packs', prog: 'Lesson Progress', log: 'Lesson Log', quiz: 'Lesson Quizzes', cheat: 'Lesson Cheat Sheet', dev: 'Notification Devices' };
 var PACK_HEAD_ = ['ID', 'Seq', 'Use', 'Text (teach card or question)', 'A', 'B', 'C', 'Answer', 'Why', 'Source', 'Why A', 'Why B', 'Why C'];
@@ -114,6 +120,7 @@ function setup() {
   ensureHead_(T_.log, LOG_HEAD_);
   ensureHead_(T_.quiz, QUIZ_HEAD_);
   devSheet_();
+  ensurePaceTabs_();
   var st = sheet_(T_.state);
   if (!s_(st.getRange(STATE_ROW_.updated, 1).getValue())) st.getRange(STATE_ROW_.updated, 1, 1, 3).setValues([['State updated', '', 'Time of the last write to B2:B8. The newer write wins when the app syncs']]);
   if (!s_(st.getRange(STATE_ROW_.lastSync, 1).getValue())) st.getRange(STATE_ROW_.lastSync, 1, 1, 3).setValues([['App last sync', '', 'Written by the CFA Review sheet script each time a device syncs']]);
@@ -132,6 +139,7 @@ function onOpen() {
     .addItem('Set up or repair', 'setupFromMenu')
     .addItem('Show connection code', 'showCode')
     .addItem('Replace connection key', 'rotateFromMenu')
+    .addItem('Update pace', 'paceFromMenu')
     .addToUi();
 }
 function setupFromMenu() { setup(); dialog_('Ready', '<p>The tabs have what the app needs. Next: Deploy &gt; New deployment &gt; Web app, then CFA Review &gt; Show connection code.</p>'); }
@@ -301,6 +309,7 @@ function push_(body) {
     state: mergeState_(body.state)
   };
   markSync_(body);
+  paceAfterSync_();
   var data = pull_(body);
   data.merged = res;
   return data;
@@ -681,6 +690,455 @@ function pushTest_() {
   return { results: results };
 }
 
+/* ---------- pace ledger ---------- */
+
+var PACE_T_ = { set: 'Pace Settings', days: 'Pace Days', marks: 'Pace Marks', now: 'Pace Now' };
+/** Key, label and note for each setting. The notes describe the setting and give no example values. */
+var PACE_SET_ = [
+  ['on', 'Pace on', 'Yes turns the ledger on. Blank or no leaves it off.'],
+  ['start', 'Start date', 'First day of the ledger. Nothing before it opens arrears.'],
+  ['laterBy', 'Later window finish by', 'Last day, inclusive, of the later window. The minimum line runs to it.'],
+  ['earlierBy', 'Earlier window finish by', 'Last day, inclusive, of the earlier window. The target line runs to it.'],
+  ['decideBy', 'Earlier window decide by', 'The day after this date the target line is dropped, unless the earlier window is booked.'],
+  ['booked', 'Earlier window booked', 'Yes or no. Yes keeps the target line for good.'],
+  ['wd', 'Weight weekday', 'Whole number, 0 or more, for each Monday to Friday. Days with more weight carry more of the plan.'],
+  ['sat', 'Weight Saturday', 'Whole number, 0 or more.'],
+  ['sun', 'Weight Sunday', 'Whole number, 0 or more. The three weights cannot all be 0.'],
+  ['cure', 'Cure days', 'Whole number, 0 or more. How many days a missed session waits on the pile before it is folded into the plan.'],
+  ['dow', 'Re-base weekday', 'Day of the week (Mon to Sun) when the lines are re-based. Blank means Mon.'],
+  ['done', 'Done statuses', 'Progress statuses that count a pack as done, separated by commas. Blank reads cell R13 of the Curriculum tab.'],
+  ['keepL', 'Keep longest after reset', 'Yes or no. Blank means yes.'],
+  ['keepM', 'Keep month count after reset', 'Yes or no. Blank means yes.']
+];
+var PACE_DAYS_HEAD_ = ['Date', 'Min due', 'Target due', 'Sessions', 'Met', 'Owed', 'Paid to pile', 'Opened', 'Snapped', 'Pile after', 'Kept', 'Quiz', 'Streak after', 'Marks'];
+var PACE_MARKS_HEAD_ = ['Date', 'Kind', 'Line', 'Packs left (raw)', 'Packs (whole)', 'Finish by', 'Day number before', 'Day number after', 'Rate before', 'Rate after', 'Snapped', 'Note', 'Made at'];
+/** Key, label and cell kind (s text, d date, n number, b yes/no, j JSON) of each row of Pace Now, from row 2 down. */
+var PACE_NOW_ = [
+  ['status', 'Status', 's'], ['today', 'Today', 'd'], ['owedToday', 'Owed today', 'n'], ['minToday', 'Min today', 'n'], ['targetToday', 'Target today', 'n'],
+  ['pileTotal', 'Pile total', 'n'], ['pile', 'Pile', 'j'], ['streak', 'Streak', 'n'], ['streakAtRisk', 'Streak at risk', 'b'], ['longestStreak', 'Longest streak', 'n'],
+  ['keptThisMonth', 'Days kept this month', 'n'], ['minRate', 'Min rate', 'n'], ['targetRate', 'Target rate', 'n'], ['targetOn', 'Target on', 'b'],
+  ['laterDaysLeft', 'Later window days left', 'n'], ['earlierDaysLeft', 'Earlier window days left', 'n'], ['behindLater', 'Behind later line', 'n'],
+  ['behindEarlier', 'Behind earlier line', 'n'], ['lastRebase', 'Last re-base', 'j'], ['decidedThrough', 'Decided through', 'd'], ['updated', 'Updated', 's'], ['hash', 'Hash', 's']
+];
+
+/* Dates in the pace code are YYYY-MM-DD text; all arithmetic goes through Date.UTC so no time zone can move a day. */
+function ymdMs_(ymd) { return Date.UTC(Number(ymd.slice(0, 4)), Number(ymd.slice(5, 7)) - 1, Number(ymd.slice(8, 10))); }
+function ymdAdd_(ymd, n) {
+  var d = new Date(ymdMs_(ymd) + n * 86400000);
+  return d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2) + '-' + ('0' + d.getUTCDate()).slice(-2);
+}
+/** Day of the week, 0 = Sunday. */
+function ymdDow_(ymd) { return new Date(ymdMs_(ymd)).getUTCDay(); }
+/** Whole days from b to a (a minus b). */
+function ymdDiff_(a, b) { return Math.round((ymdMs_(a) - ymdMs_(b)) / 86400000); }
+function paceR6_(x) { return Math.round(x * 1e6) / 1e6; }
+function paceR2_(x) { return Math.round(x * 100) / 100; }
+/** Weight of a day of the week (0 = Sunday); w is [weekday, Saturday, Sunday]. */
+function paceWd_(w, dow) { return dow === 0 ? w[2] : (dow === 6 ? w[1] : w[0]); }
+/** Sum of the weights over n days starting at ymd. */
+function paceSpan_(w, ymd, n) {
+  if (n <= 0) return 0;
+  var t = Math.floor(n / 7) * (5 * w[0] + w[1] + w[2]), dow = ymdDow_(ymd), r = n % 7, i;
+  for (i = 0; i < r; i++) t += paceWd_(w, (dow + i) % 7);
+  return t;
+}
+/** A line from day R to day W (inclusive) for P packs left (may be a decimal); Pi is P rounded up, T the total weight of the window. */
+function paceLine_(R, W, P, w) {
+  var Pi = Math.max(0, Math.ceil(P - 1e-9)), T = paceSpan_(w, R, ymdDiff_(W, R) + 1);
+  return { R: R, W: W, P: P, Pi: Pi, T: T, rate: T > 0 ? Pi / T : 0 };
+}
+/** Packs expected by the end of day d: the share of Pi up to d, rounded up, in whole-number arithmetic. */
+function paceCum_(line, d, w) {
+  if (!line || line.T <= 0 || d < line.R) return 0;
+  var e = d > line.W ? line.W : d, c = paceSpan_(w, line.R, ymdDiff_(e, line.R) + 1);
+  return Math.floor((line.Pi * c + line.T - 1) / line.T);
+}
+function paceDay_(line, d, w) { return paceCum_(line, d, w) - paceCum_(line, ymdAdd_(d, -1), w); }
+
+function paceBlank_(v) { return v === null || v === undefined || v === ''; }
+/** Labels of the required settings that are missing or unusable. */
+function paceMissing_(st) {
+  var out = [], w = st.w || [];
+  function add(key) { PACE_SET_.forEach(function (r) { if (r[0] === key) out.push(r[1]); }); }
+  if (paceBlank_(st.start)) add('start');
+  if (paceBlank_(st.laterBy)) add('laterBy');
+  if (paceBlank_(st.earlierBy)) add('earlierBy');
+  if (paceBlank_(st.decideBy)) add('decideBy');
+  if (st.booked !== true && st.booked !== false) add('booked');
+  if (paceBlank_(w[0])) add('wd');
+  if (paceBlank_(w[1])) add('sat');
+  if (paceBlank_(w[2])) add('sun');
+  if (paceBlank_(st.cure)) add('cure');
+  if (st.dow === null) add('dow');
+  return out;
+}
+/** null when the ledger can run; else { status, missing } for off, missing settings or settings that cannot make a line. */
+function paceGate_(st) {
+  if (!st || !st.on) return { status: 'off', missing: [] };
+  var miss = paceMissing_(st);
+  if (miss.length) return { status: 'needs settings: ' + miss.join(', '), missing: miss };
+  if (paceLine_(st.start, st.laterBy, 0, st.w).T <= 0 || paceLine_(st.start, st.earlierBy, 0, st.w).T <= 0) return { status: 'bad settings', missing: [] };
+  return null;
+}
+function paceMarkLabel_(kind, line) { return kind === 'weekly' ? 'weekly ' + line : kind; }
+
+/**
+ * The whole ledger as a pure function: no Apps Script calls. Replays every day from the start date to today.
+ *   st            settings { on, start, laterBy, earlierBy, decideBy, booked, w: [weekday, Saturday, Sunday], cure, dow (0 = Sunday), keepLongest, keepMonth }
+ *   sessions      { YYYY-MM-DD: packs finished for the first time that day }
+ *   quizDates     dates currently held in the quiz tab; answerDates dates of the answer log
+ *   packsLeft     packs left now (may be a decimal), or null when unknown
+ *   hist          { marks: [saved marks], through: last day already decided }
+ * Start-of-day decisions for days up to the decided-through day come only from saved marks; later days are evaluated and make new marks.
+ * Returns { status, missing, days, newMarks, through, now }.
+ */
+function paceCompute_(st, sessions, quizDates, packsLeft, today, hist, answerDates) {
+  hist = hist || {}; sessions = sessions || {};
+  var res = { status: '', missing: [], days: [], newMarks: [], through: s_(hist.through), now: {} };
+  var gate = paceGate_(st);
+  if (gate) { res.status = gate.status; res.missing = gate.missing; res.now = { status: gate.status }; return res; }
+  var pl = packsLeft === null || packsLeft === undefined || s_(packsLeft) === '' ? NaN : Number(packsLeft);
+  if (isNaN(pl)) { res.status = 'needs curriculum'; res.now = { status: res.status }; return res; }
+  var w = st.w, start = st.start, dowN = st.dow === undefined ? 1 : st.dow, saved = hist.marks || [], through0 = s_(hist.through);
+  var savedKeys = {}, byDay = {}, snapDay = {}, quizSet = {}, lastMarkDay = '';
+  saved.forEach(function (m) {
+    if (!m || !isDay_(m.date)) return;
+    savedKeys[m.date + '|' + m.kind + '|' + m.line] = true;
+    if (m.kind === 'quiz') { quizSet[m.date] = true; return; }
+    (byDay[m.date] = byDay[m.date] || []).push(m);
+    if (m.kind === 'snap') snapDay[m.date] = true;
+    if (m.date > lastMarkDay) lastMarkDay = m.date;
+  });
+  var through = through0 > lastMarkDay ? through0 : lastMarkDay;
+  // Quiz days: the saved ones and the dates now in the tab; a date not saved yet becomes a mark once.
+  var quizNew = [];
+  (quizDates || []).forEach(function (q) {
+    if (!isDay_(q) || q > today) return;
+    quizSet[q] = true;
+    if (!savedKeys[q + '|quiz|-']) {
+      savedKeys[q + '|quiz|-'] = true;
+      quizNew.push({ date: q, kind: 'quiz', line: '-', p: '', pi: '', finish: '', dayBefore: '', dayAfter: '', rateBefore: '', rateAfter: '', snapped: '', note: 'quiz day', T: '' });
+    }
+  });
+  quizNew.sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
+  if (today < start) { res.status = 'not started'; res.newMarks = quizNew; res.now = { status: res.status }; return res; }
+
+  // Kept days and the streak, over all history.
+  var keep = {}, first = '', k;
+  function keeper(ymd) { if (isDay_(ymd) && ymd <= today) { keep[ymd] = true; if (!first || ymd < first) first = ymd; } }
+  for (k in sessions) if (Object.prototype.hasOwnProperty.call(sessions, k) && Number(sessions[k]) > 0) keeper(k);
+  (answerDates || []).forEach(keeper);
+  for (k in quizSet) if (Object.prototype.hasOwnProperty.call(quizSet, k)) keeper(k);
+  var run = 0, longest = 0, keptMonth = 0, streakAfter = {}, d;
+  if (first) for (d = first; d <= today; d = ymdAdd_(d, 1)) {
+    if (keep[d]) run++; else if (d < today) run = 0;
+    if (run > longest) longest = run;
+    streakAfter[d] = run;
+    if (keep[d] && d.slice(0, 7) === today.slice(0, 7)) keptMonth++;
+  }
+
+  // The ledger.
+  var remaining = 0;
+  for (k in sessions) if (Object.prototype.hasOwnProperty.call(sessions, k) && k >= start && k <= today) remaining += Number(sessions[k]) || 0;
+  var lm = null, lt = null, tgtOn = true, pile = [], pend = 0, lastMin = null, lastAny = null, labels, did;
+  function emit(m) {
+    var key = m.date + '|' + m.kind + '|' + m.line;
+    if (savedKeys[key]) return;
+    savedKeys[key] = true;
+    res.newMarks.push(m);
+    labels.push(paceMarkLabel_(m.kind, m.line));
+    note(m);
+  }
+  function note(m) {
+    if (m.kind === 'target off') return;
+    var r = { date: m.date, kind: m.kind, before: m.dayBefore === '' ? null : m.dayBefore, after: m.dayAfter === '' ? null : m.dayAfter };
+    lastAny = r;
+    if (m.line !== 'target') lastMin = r;
+  }
+  function mk(day, kind, which, P, nMin, nTgt, oMin, oTgt, snapped, text) {
+    var a = which === 'target' ? nTgt : nMin, b = which === 'target' ? oTgt : oMin;
+    var m = { date: day, kind: kind, line: which, p: P, pi: a ? a.Pi : '', finish: a ? a.W : '', dayBefore: '', dayAfter: '', rateBefore: '', rateAfter: '', snapped: snapped || '', note: text || '', T: a ? a.T : '' };
+    if (which === 'both' && nTgt) m.finish = nMin.W + '/' + nTgt.W;
+    if (a) { m.dayAfter = paceDay_(a, day, w); m.rateAfter = paceR2_(a.rate); }
+    if (b) { m.dayBefore = paceDay_(b, day, w); m.rateBefore = paceR2_(b.rate); }
+    return m;
+  }
+  function applySaved(day, m, P) {
+    var fin = s_(m.finish).split('/'), p = m.p === '' || m.p === null || isNaN(Number(m.p)) ? P : Number(m.p), wm = day_(fin[0]), wt = fin[1] ? day_(fin[1]) : '';
+    labels.push(paceMarkLabel_(m.kind, m.line));
+    if (m.kind === 'target off') { tgtOn = false; lt = null; return; }
+    if (m.line === 'target') { if (tgtOn && wm) lt = paceLine_(day, wm, p, w); }
+    else {
+      if (wm) lm = paceLine_(day, wm, p, w);
+      if (m.line === 'both' && tgtOn) { wt = wt || (lt ? lt.W : st.earlierBy); lt = paceLine_(day, wt, p, w); }
+    }
+    note(m);
+    if (m.line !== 'target') did.min = true;
+    if (m.line !== 'min') did.tgt = true;
+  }
+  function datesStep(day, P) {
+    if (!lm || savedKeys[day + '|dates|both'] || savedKeys[day + '|dates|min']) return;
+    if (lm.W === st.laterBy && (!tgtOn || !lt || lt.W === st.earlierBy)) return;
+    var oMin = lm, oTgt = lt, which = tgtOn && lt ? 'both' : 'min';
+    lm = paceLine_(day, st.laterBy, P, w);
+    if (which === 'both') lt = paceLine_(day, st.earlierBy, P, w);
+    emit(mk(day, 'dates', which, P, lm, lt, oMin, oTgt, '', 'finish-by date changed'));
+    did.min = true; did.tgt = true;
+  }
+
+  var out = res.days, P, oMin, oTgt, m, tg, s, met, surplus, paid, opened, snapped, owed, nextD, decided, i, keepPile;
+  for (d = start; d <= today; d = ymdAdd_(d, 1)) {
+    P = paceR6_(pl + remaining);
+    labels = []; did = { min: false, tgt: false };
+    oMin = lm; oTgt = lt;
+    if (through && d <= through) {
+      (byDay[d] || []).forEach(function (sm) { applySaved(d, sm, P); });
+      if (!lm) { lm = paceLine_(d, st.laterBy, P, w); lt = tgtOn ? paceLine_(d, st.earlierBy, P, w) : null; emit(mk(d, 'start', 'both', P, lm, lt, null, null, '', 'start')); }
+      if (d === today) datesStep(d, P);
+    } else {
+      if (d === start || !lm) {
+        lm = paceLine_(d, st.laterBy, P, w); lt = tgtOn ? paceLine_(d, st.earlierBy, P, w) : null;
+        emit(mk(d, 'start', 'both', P, lm, lt, null, null, '', 'start'));
+        did.min = true; did.tgt = true;
+      }
+      if (tgtOn && st.booked !== true && d > st.decideBy) {
+        tgtOn = false;
+        emit(mk(d, 'target off', 'target', P, null, null, null, oTgt || lt, '', 'earlier window not booked by the decide-by day'));
+        lt = null;
+      }
+      if (d === today) datesStep(d, P);
+      if (pend > 0 && !did.min) {
+        var which = tgtOn && lt ? 'both' : 'min';
+        oMin = lm; oTgt = lt;
+        lm = paceLine_(d, lm.W, P, w);
+        if (which === 'both') lt = paceLine_(d, lt.W, P, w);
+        emit(mk(d, 'snap', which, P, lm, lt, oMin, oTgt, pend, 'snapped ' + pend));
+        did.min = true; did.tgt = true;
+      }
+      pend = 0;
+      if (ymdDow_(d) === dowN && d !== start) {
+        if (!did.min && lm && lm.W >= d && pile.length === 0 && Math.ceil(P - 1e-9) < lm.Pi - paceCum_(lm, ymdAdd_(d, -1), w)) {
+          oMin = lm; lm = paceLine_(d, lm.W, P, w);
+          emit(mk(d, 'weekly', 'min', P, lm, null, oMin, null, '', ''));
+        }
+        if (tgtOn && lt && !did.tgt && lt.W >= d) {
+          oTgt = lt; lt = paceLine_(d, lt.W, P, w);
+          emit(mk(d, 'weekly', 'target', P, null, lt, null, oTgt, '', ''));
+        }
+      }
+    }
+    // The day itself.
+    m = paceDay_(lm, d, w);
+    tg = tgtOn && lt ? paceDay_(lt, d, w) : null;
+    s = Number(sessions[d]) || 0;
+    met = Math.min(s, m); surplus = s - met; paid = 0;
+    for (i = 0; i < pile.length && surplus > 0; i++) {
+      var take = Math.min(pile[i].n, surplus);
+      pile[i].n -= take; surplus -= take; paid += take;
+    }
+    pile = pile.filter(function (it) { return it.n > 0; });
+    opened = 0; snapped = 0; owed = 0;
+    if (d < today) {
+      if (m - met > 0) { opened = m - met; pile.push({ o: d, due: ymdAdd_(d, st.cure), n: opened }); }
+      nextD = ymdAdd_(d, 1);
+      decided = !!through && nextD <= through;
+      if (decided ? snapDay[nextD] : true) {
+        keepPile = [];
+        pile.forEach(function (it) { if (it.due <= d) snapped += it.n; else keepPile.push(it); });
+        pile = keepPile;
+        if (!decided) pend = snapped;
+      }
+    } else owed = m - met;
+    var total = 0;
+    pile.forEach(function (it) { total += it.n; });
+    if (quizSet[d]) labels.push('quiz');
+    out.push({ date: d, min: m, target: tg, sessions: s, met: met, owed: owed, paid: paid, opened: opened, snapped: snapped, pile: total, kept: !!keep[d], quiz: !!quizSet[d], streak: streakAfter[d] || 0, marks: labels.join(', ') });
+    remaining -= s;
+  }
+
+  var last = out[out.length - 1], done = pl <= 0, reset = (streakAfter[today] || 0) === 0;
+  var behind = function (line) { return line ? paceR6_(pl - (line.Pi - paceCum_(line, today, w))) : null; };
+  var left = function (line) { return line ? Math.max(0, ymdDiff_(line.W, today) + 1) : null; };
+  res.newMarks = res.newMarks.concat(quizNew);
+  res.status = done ? 'done' : 'ok';
+  res.through = today;
+  res.now = {
+    status: res.status, today: today, owedToday: done ? 0 : last.owed, minToday: done ? 0 : last.min, targetToday: tgtOn && lt ? (done ? 0 : last.target) : null,
+    pileTotal: last.pile, pile: pile.map(function (it) { return [it.o, it.due, it.n]; }),
+    streak: streakAfter[today] || 0, streakAtRisk: !keep[today], longestStreak: reset && st.keepLongest === false ? null : longest,
+    keptThisMonth: reset && st.keepMonth === false ? null : keptMonth,
+    minRate: paceR2_(lm.rate), targetRate: tgtOn && lt ? paceR2_(lt.rate) : null, targetOn: !!(tgtOn && lt),
+    laterDaysLeft: left(lm), earlierDaysLeft: tgtOn && lt ? left(lt) : null,
+    behindLater: done ? 0 : behind(lm), behindEarlier: tgtOn && lt ? (done ? 0 : behind(lt)) : null,
+    lastRebase: lastMin || lastAny, decidedThrough: today
+  };
+  return res;
+}
+
+/* ---------- pace ledger: the sheet side ---------- */
+
+function paceYes_(v) { return /^y(es)?$/i.test(s_(v)); }
+function paceInt_(v) { var t = s_(v); return /^\d+$/.test(t) ? Number(t) : null; }
+/** Reads the Value column of Pace Settings by label; a missing or unusable value comes back as null. */
+function paceParse_(vals) {
+  var by = {};
+  (vals || []).forEach(function (r) { var l = s_(r[0]).toLowerCase(); if (l && !(l in by)) by[l] = r[1]; });
+  function raw(key) { var l = ''; PACE_SET_.forEach(function (r) { if (r[0] === key) l = r[1].toLowerCase(); }); return by[l]; }
+  function date(key) { var v = raw(key); return day_(v) || null; }
+  function yn(key) { var t = s_(raw(key)).toLowerCase(); return t === 'yes' || t === 'y' ? true : (t === 'no' || t === 'n' ? false : null); }
+  var dows = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], dw = s_(raw('dow')).slice(0, 3).toLowerCase(), di = dw ? dows.indexOf(dw) : 1;
+  var kl = yn('keepL'), km = yn('keepM');
+  return {
+    on: paceYes_(raw('on')), start: date('start'), laterBy: date('laterBy'), earlierBy: date('earlierBy'), decideBy: date('decideBy'), booked: yn('booked'),
+    w: [paceInt_(raw('wd')), paceInt_(raw('sat')), paceInt_(raw('sun'))], cure: paceInt_(raw('cure')), dow: di < 0 ? null : di,
+    done: s_(raw('done')), keepLongest: kl === null ? true : kl, keepMonth: km === null ? true : km
+  };
+}
+function paceSettings_() {
+  var sh = sheet_(PACE_T_.set);
+  return paceParse_(sh.getRange(1, 1, Math.max(1, Math.min(30, sh.getMaxRows())), 3).getValues());
+}
+function paceDone_(st) {
+  var list = [];
+  function add(text) { s_(text).split(',').forEach(function (x) { x = s_(x).toLowerCase(); if (x) list.push(x); }); }
+  add(st.done);
+  if (!list.length) {
+    var cur = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Curriculum');
+    if (cur) add(cur.getRange(13, 18).getValue());
+  }
+  if (!list.length) STATUSES_.slice(1).forEach(function (x) { list.push(x.toLowerCase()); });
+  return list;
+}
+function paceCol_(name, col) {
+  var sh = sheet_(name), last = sh.getLastRow();
+  return last < 2 ? [] : sh.getRange(2, col, last - 1, 1).getValues();
+}
+/** One read each of the progress, answer log, quiz, named-range, marks and Pace Now cells. */
+function paceInputs_(st) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), done = paceDone_(st), sessions = {}, firstOf = {}, answers = [], quizzes = [];
+  var prog = rows_(T_.prog, 6);
+  prog.forEach(function (r) {
+    var id = id_(r[0]), when = day_(r[5]);
+    if (!isId_(id) || done.indexOf(s_(r[3]).toLowerCase()) < 0 || !when) return;
+    if (!firstOf[id] || when < firstOf[id]) firstOf[id] = when;
+  });
+  Object.keys(firstOf).forEach(function (id) { sessions[firstOf[id]] = (sessions[firstOf[id]] || 0) + 1; });
+  paceCol_(T_.log, 1).forEach(function (r) { var x = day_(r[0]); if (x) answers.push(x); });
+  paceCol_(T_.quiz, 8).forEach(function (r) { var x = day_(r[0]); if (x) quizzes.push(x); });
+  var rng = ss.getRangeByName('CurrPacksLeft'), packs = null;
+  if (rng) { var v = rng.getValue(), n = Number(s_(v).replace(/,/g, '')); packs = s_(v) === '' || isNaN(n) ? null : n; }
+  var marks = [], msh = sheet_(PACE_T_.marks), mlast = msh.getLastRow();
+  if (mlast >= 2) msh.getRange(2, 1, mlast - 1, PACE_MARKS_HEAD_.length).getValues().forEach(function (r) {
+    var date = day_(r[0]), kind = s_(r[1]);
+    if (!date || !kind) return;
+    function num(v) { return s_(v) === '' || isNaN(Number(v)) ? '' : Number(v); }
+    var fin = isDate_(r[5]) ? day_(r[5]) : s_(r[5]);
+    marks.push({ date: date, kind: kind, line: s_(r[2]), p: num(r[3]), pi: num(r[4]), finish: fin, dayBefore: num(r[6]), dayAfter: num(r[7]), rateBefore: num(r[8]), rateAfter: num(r[9]), snapped: num(r[10]), note: s_(r[11]) });
+  });
+  var nsh = sheet_(PACE_T_.now), nv = nsh.getRange(1, 1, Math.max(1, Math.min(30, nsh.getMaxRows())), 2).getValues(), by = {};
+  nv.forEach(function (r) { if (s_(r[0])) by[s_(r[0])] = r[1]; });
+  return { sessions: sessions, answers: answers, quizDates: quizzes, packsLeft: packs, history: { marks: marks, through: day_(by['Decided through']) }, prevHash: s_(by.Hash) };
+}
+function paceTable_(res) {
+  return res.days.map(function (x) {
+    return [x.date, x.min, x.target === null ? '' : x.target, x.sessions, x.met, x.owed, x.paid, x.opened, x.snapped, x.pile, x.kept ? 'yes' : '', x.quiz ? 'yes' : '', x.streak, x.marks];
+  });
+}
+function paceCell_(kind, v) {
+  if (v === null || v === undefined) return '';
+  if (kind === 'b') return v ? 'yes' : 'no';
+  if (kind === 'j') return JSON.stringify(v);
+  if (kind === 'n') return Number(v);
+  return safe_(v);
+}
+function paceFit_(sh, lastRow) {
+  if (sh.getMaxRows() < lastRow) sh.insertRowsAfter(sh.getMaxRows(), lastRow - sh.getMaxRows());
+}
+function paceStatus_(text) {
+  var cell = sheet_(PACE_T_.now).getRange(2, 2);
+  cell.setNumberFormat('@'); cell.setValue(safe_(text));
+}
+function paceWrite_(res) {
+  var marks = res.newMarks || [], now = res.now || {}, sh, r;
+  if (marks.length) {
+    sh = sheet_(PACE_T_.marks); r = sh.getLastRow() + 1; paceFit_(sh, r + marks.length - 1);
+    var stamp = nowText_();
+    [[1, 3], [6, 1], [12, 2]].forEach(function (c) { sh.getRange(r, c[0], marks.length, c[1]).setNumberFormat('@'); });
+    sh.getRange(r, 1, marks.length, PACE_MARKS_HEAD_.length).setValues(marks.map(function (m) {
+      return [m.date, m.kind, m.line, m.p, m.pi, safe_(m.finish), m.dayBefore, m.dayAfter, m.rateBefore, m.rateAfter, m.snapped, safe_(m.note), stamp];
+    }));
+  }
+  if (now.today === undefined) { paceStatus_(res.status); return; }
+  var rows = paceTable_(res), h = hash_(rows);
+  if (h !== res.prevHash) {
+    sh = sheet_(PACE_T_.days);
+    var last = sh.getLastRow();
+    if (last >= 2) sh.getRange(2, 1, last - 1, PACE_DAYS_HEAD_.length).clearContent();
+    paceFit_(sh, rows.length + 1);
+    sh.getRange(2, 1, rows.length, 1).setNumberFormat('@'); sh.getRange(2, PACE_DAYS_HEAD_.length, rows.length, 1).setNumberFormat('@');
+    sh.getRange(2, 1, rows.length, PACE_DAYS_HEAD_.length).setValues(rows);
+  }
+  now.updated = nowText_(); now.hash = h;
+  sh = sheet_(PACE_T_.now);
+  PACE_NOW_.forEach(function (k, i) { if (k[2] !== 'n') sh.getRange(i + 2, 2).setNumberFormat('@'); });
+  sh.getRange(2, 2, PACE_NOW_.length, 1).setValues(PACE_NOW_.map(function (k) { return [paceCell_(k[2], now[k[0]])]; }));
+}
+/** Recomputes the ledger from the sheet and writes it. At most 7 reads (one more only when the done statuses come from the Curriculum tab) and 3 writes. */
+function paceRun_() {
+  SpreadsheetApp.flush();
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), st = paceSettings_(), gate = paceGate_(st);
+  if (gate) { paceStatus_(gate.status); return { status: gate.status }; }
+  var sheetTz = ss.getSpreadsheetTimeZone(), today = Utilities.formatDate(new Date(), sheetTz, 'yyyy-MM-dd'), inp = paceInputs_(st);
+  var res = paceCompute_(st, inp.sessions, inp.quizDates, inp.packsLeft, today, inp.history, inp.answers);
+  if (sheetTz !== tz_() && res.now.today !== undefined) res.status = res.now.status = res.status + ' - time zones differ';
+  res.prevHash = inp.prevHash;
+  paceWrite_(res);
+  return res.now;
+}
+/** Runs the ledger after a sync; whatever goes wrong is written to Pace Now Status and never reaches the sync. */
+function paceAfterSync_() {
+  try { paceRun_(); }
+  catch (err) { try { paceStatus_('error: ' + detail_(err && err.message ? err.message : err)); } catch (err2) { /* the status cell is out of reach too */ } }
+}
+function paceFromMenu() {
+  var lock = LockService.getScriptLock(), now;
+  try { lock.waitLock(15000); } catch (err) { dialog_('Busy', '<p>The sheet is busy, try again.</p>'); return; }
+  try { now = paceRun_(); } catch (err3) { dialog_('Pace not updated', '<p>' + s_(err3 && err3.message ? err3.message : err3).replace(/[<>&]/g, '') + '</p>'); return; } finally { lock.releaseLock(); }
+  dialog_('Pace', '<p>Status: ' + s_(now.status).replace(/[<>&]/g, '') + '.' + (now.today ? ' Owed today: ' + now.owedToday + '.' : '') + '</p>');
+}
+/** The Pace Now block as an object (read only). */
+function paceBlock_() {
+  var sh = sheet_(PACE_T_.now), v = sh.getRange(1, 1, Math.max(1, Math.min(30, sh.getMaxRows())), 2).getValues(), by = {}, out = {};
+  v.forEach(function (r) { if (s_(r[0])) by[s_(r[0])] = r[1]; });
+  PACE_NOW_.forEach(function (k) {
+    var x = by[k[1]], t = s_(x);
+    if (k[2] === 's') out[k[0]] = isDate_(x) ? stamp_(x) : t;
+    else if (t === '' && !isDate_(x)) out[k[0]] = null;
+    else if (k[2] === 'd') out[k[0]] = day_(x) || null;
+    else if (k[2] === 'n') out[k[0]] = isNaN(Number(t)) ? null : Number(t);
+    else if (k[2] === 'b') out[k[0]] = t.toLowerCase() === 'yes';
+    else { try { out[k[0]] = JSON.parse(t); } catch (err) { out[k[0]] = null; } }
+  });
+  return out;
+}
+/** Makes the four pace tabs with their headers and labels. Existing values are never overwritten. */
+function ensurePaceTabs_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  [[PACE_T_.set, ['Setting', 'Value', 'Note']], [PACE_T_.days, PACE_DAYS_HEAD_], [PACE_T_.marks, PACE_MARKS_HEAD_], [PACE_T_.now, ['Item', 'Value']]].forEach(function (t) {
+    if (!ss.getSheetByName(t[0])) ss.insertSheet(t[0]).setFrozenRows(1);
+    ensureHead_(t[0], t[1]);
+  });
+  var set = sheet_(PACE_T_.set), col = set.getRange(1, 1, Math.max(1, Math.min(30, set.getMaxRows())), 3).getValues(), seen = {}, free = [], i;
+  col.forEach(function (r, j) { var l = s_(r[0]).toLowerCase(); if (l) seen[l] = j + 1; else if (j > 0) free.push(j + 1); });
+  PACE_SET_.forEach(function (r) {
+    var row = seen[r[1].toLowerCase()];
+    if (!row) { row = free.shift(); if (!row) return; set.getRange(row, 1).setValue(r[1]); }
+    if (!s_(col[row - 1] ? col[row - 1][2] : '')) set.getRange(row, 3).setValue(r[2]);
+  });
+  var now = sheet_(PACE_T_.now), nv = now.getRange(2, 1, PACE_NOW_.length, 1).getValues();
+  for (i = 0; i < PACE_NOW_.length; i++) if (!s_(nv[i][0])) now.getRange(i + 2, 1).setValue(PACE_NOW_[i][1]);
+}
+
 /* ---------- web app ---------- */
 
 function out_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
@@ -702,6 +1160,7 @@ function doPost(e) {
       case 'subscribe': return out_({ ok: true, data: subscribe_(body) });
       case 'unsubscribe': return out_({ ok: true, data: { removed: dropDevice_(s_(body.endpoint)) } });
       case 'pushtest': return out_({ ok: true, data: pushTest_() });
+      case 'pace': return out_({ ok: true, data: paceBlock_() });
       default: return out_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {
