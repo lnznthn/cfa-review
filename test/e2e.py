@@ -38,7 +38,12 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const src = fs.readFileSync(process.argv[1], 'utf8');
 const shown = [], opened = [], handlers = {};
 const scope = 'https://example.test/app/';
-const self_ = { addEventListener: (t, f) => { handlers[t] = f; }, skipWaiting() {}, location: { origin: 'https://example.test' } };
+const calls = []; let badgeMode = 'ok';
+const nav = {
+  setAppBadge: n => { calls.push(['set', n]); if (badgeMode === 'throw') throw new Error('no badge'); return badgeMode === 'reject' ? Promise.reject(new Error('no badge')) : Promise.resolve(); },
+  clearAppBadge: () => { calls.push(['clear']); if (badgeMode === 'throw') throw new Error('no badge'); return badgeMode === 'reject' ? Promise.reject(new Error('no badge')) : Promise.resolve(); }
+};
+const self_ = { addEventListener: (t, f) => { handlers[t] = f; }, skipWaiting() {}, location: { origin: 'https://example.test' }, navigator: nav };
 self_['regist' + 'ration'] = { scope, showNotification: (t, o) => { shown.push([t, o]); return Promise.resolve(); } };
 let wins = [];
 const clients = { claim() {}, matchAll: () => Promise.resolve(wins), openWindow: u => { opened.push(u); return Promise.resolve(); } };
@@ -54,8 +59,41 @@ vm.runInContext(src, ctx);
   const click = async url => { let p, closed = false; handlers.notificationclick({ notification: { data: { url }, close() { closed = true; } }, waitUntil: x => { p = x; } }); await p; assert(closed); };
   await click('https://elsewhere.test/evil'); await click('../outside'); await click('sub/page');
   assert.deepStrictEqual(opened, [scope, scope, scope + 'sub/page']);
-  let focused = 0; wins = [{ url: scope + 'index.html', focus() { focused++; return Promise.resolve(); } }];
+  let focused = 0; const posted = [];
+  wins = [{ url: scope + 'index.html', postMessage: m => posted.push(m), focus() { focused++; return Promise.resolve(); } }];
   await click('sub/page'); assert.strictEqual(focused, 1); assert.strictEqual(opened.length, 3);
+  // a click with a window open tells it what to open, focuses it and never opens another
+  const J = JSON.stringify; assert.strictEqual(J(posted), J([{ t: 'open', open: '' }]));
+  await click('./?open=start'); assert.strictEqual(J(posted[1]), J({ t: 'open', open: 'start' }));
+  await click('./?open=reviews'); assert.strictEqual(J(posted[2]), J({ t: 'open', open: 'reviews' }));
+  await click('./?open=other'); assert.strictEqual(J(posted[3]), J({ t: 'open', open: '' }));
+  await click('https://elsewhere.test/?open=start'); assert.strictEqual(J(posted[4]), J({ t: 'open', open: '' }));
+  assert.strictEqual(posted.length, 5); assert.strictEqual(focused, 5); assert.strictEqual(opened.length, 3);
+  // no window: the address opens with the open parameter
+  wins = []; await click('./?open=start'); assert.strictEqual(opened[3], scope + '?open=start');
+  await click('./?open=reviews'); assert.strictEqual(opened[4], scope + '?open=reviews');
+  // push: the icon number, and options for a tagged reminder
+  shown.length = 0; calls.length = 0;
+  await run({ json: () => ({ title: 'R', body: 'b', tag: 'cfa-remind', url: './?open=start', day: '2031-01-02', slot: 2, badge: 3 }) });
+  assert.deepStrictEqual(calls, [['set', 3]]); assert.strictEqual(shown.length, 1);
+  assert.strictEqual(shown[0][1].renotify, true); assert.strictEqual(shown[0][1].tag, 'cfa-remind');
+  assert.strictEqual(J(shown[0][1].data), J({ url: './?open=start', day: '2031-01-02', slot: 2 }));
+  calls.length = 0; await run({ json: () => ({ title: 'R', tag: 'cfa-remind', badge: 0 }) }); assert.deepStrictEqual(calls, [['clear']]);
+  for (const bad of [undefined, -1, 'x', 1e6, 2.5, null, '3']) {
+    calls.length = 0; shown.length = 0;
+    await run({ json: () => ({ title: 'R', tag: 'cfa-remind', badge: bad }) });
+    assert.strictEqual(calls.length, 0, 'badge ' + String(bad)); assert.strictEqual(shown.length, 1);
+  }
+  for (const mode of ['throw', 'reject']) {
+    badgeMode = mode; calls.length = 0; shown.length = 0;
+    await run({ json: () => ({ title: 'R', badge: 4 }) }); await run({ json: () => ({ title: 'R', badge: 0 }) });
+    assert.strictEqual(calls.length, 2); assert.strictEqual(shown.length, 2);
+  }
+  badgeMode = 'ok';
+  shown.length = 0; await run({ json: () => ({ title: 'T', body: 'B', url: './' }) });
+  assert.strictEqual('renotify' in shown[0][1], false); assert.strictEqual(J(shown[0][1].data), J({ url: './' }));
+  calls.length = 0; delete nav.clearAppBadge; await run({ json: () => ({ title: 'R', badge: 0 }) }); assert.deepStrictEqual(calls, [['set', 0]]);
+  delete nav.setAppBadge; await run({ json: () => ({ title: 'R', badge: 2 }) });
   const answers = [], ask = (data, ports) => handlers.message({ data, ports });
   ask({ t: 'version' }, [{ postMessage: v => answers.push(v) }]);
   ask({ t: 'other' }, [{ postMessage: v => answers.push(v) }]); ask(null, [{ postMessage: v => answers.push(v) }]);
@@ -345,6 +383,63 @@ with sync_playwright() as p:
     pg.fill('#cheatQ', 'two')
     check(pg.is_visible('text=Fact two') and not pg.is_visible('text=Item 4.1.1'), 'cheat sheet search')
     pg.screenshot(path='shots/08-cheat.png', full_page=True)
+    # ---------- opening from a reminder (sheet unreachable, device copy only) ----------
+    ctx.unroute('https://script.google.com/**'); ctx.route('https://script.google.com/**', lambda r: r.abort())
+    CLEAR = "S.sess = null; persist(); render();"
+    SET_DUE = "(function (d) { Object.keys(S.local.progress).forEach(function (k) { if (S.local.progress[k].status === 'Learned') S.local.progress[k].nextReview = d; }); persist(); })(%s)"
+    pg.evaluate(CLEAR)
+    pg.evaluate(SET_DUE % "'2000-01-01'")
+    check(pg.evaluate('dueReviews().length') > 0, 'a review is due on this device for the open tests')
+    pg.goto(BASE + '?open=start'); pg.wait_for_function('window.S && S.ready')
+    pg.wait_for_selector('text=4.1.1 · review', timeout=8000)
+    check(pg.evaluate('!!S.sess') and 'open=' not in pg.url, 'open=start starts a session and the address no longer holds open: %s' % pg.url)
+    # a session already open carries on: answer one question, then arrive with open=reviews
+    pg.click('.opt[data-l=A]'); pg.click('[data-a=xsubmit]')
+    q_before = pg.evaluate('JSON.stringify([S.sess.i, S.sess.steps.length, S.sess.startedAt, S.sess.answers.length])')
+    pg.goto(BASE + '?open=reviews'); pg.wait_for_function('window.S && S.ready')
+    check(pg.evaluate('JSON.stringify([S.sess.i, S.sess.steps.length, S.sess.startedAt, S.sess.answers.length])') == q_before and 'open=' not in pg.url, 'open=reviews with a session open keeps that session at the same question: %s' % q_before)
+    pg.evaluate(CLEAR)
+    pg.goto(BASE + '?open=reviews'); pg.wait_for_function('window.S && S.ready')
+    check(pg.evaluate('!!S.sess && S.sess.mode') == 'reviews' and not pg.evaluate("S.sess.steps.some(function (x) { return x.t === 'teach'; })"), 'open=reviews with a review due starts a reviews session')
+    pg.evaluate(CLEAR)
+    pg.evaluate(SET_DUE % "'2099-01-01'")
+    check(pg.evaluate('dueReviews().length') == 0, 'no review is due after clearing them')
+    pg.goto(BASE + '?open=reviews'); pg.wait_for_function('window.S && S.ready')
+    check(pg.evaluate('!!S.sess && S.sess.mode') != 'reviews' and pg.evaluate('!!S.sess'), 'open=reviews with none due starts a start session instead')
+    pg.evaluate(CLEAR)
+    # the message path from the service worker
+    pg.click('nav >> text=Today')
+    pg.evaluate("openFromNote('')")
+    check(not pg.evaluate('!!S.sess') and pg.is_visible('section.pace'), "openFromNote('') stays on Today with no session")
+    pg.evaluate("openFromNote('start')")
+    check(pg.evaluate('!!S.sess') and pg.is_visible('text=Stop for now'), "openFromNote('start') from Today starts a session")
+    pg.evaluate(CLEAR)
+    pg.evaluate("navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { t: 'open', open: 'start' } }))")
+    check(pg.evaluate('!!S.sess'), 'a message event from the worker with open=start starts a session')
+    pg.evaluate(CLEAR)
+    # the icon number is put back when the app returns to the front
+    pg.evaluate("window.__b2 = []; navigator.setAppBadge = function (n) { window.__b2.push(n); return Promise.resolve(); }; navigator.clearAppBadge = function () { window.__b2.push(0); return Promise.resolve(); }; BADGE.last = badgeCount(S.view) || 0;")
+    pg.evaluate("document.dispatchEvent(new Event('visibilitychange'))"); pg.wait_for_timeout(200)
+    pg.click('nav >> text=Settings')
+    # typed text and the return to the app happen in one task, so no other repaint can interfere; sync-on-return (which repaints) is held still
+    kept = pg.evaluate("""() => {
+      var el = document.getElementById('connText'); el.value = 'typed text kept';
+      window.__b2 = []; window.__sy = sync; sync = function () { return Promise.resolve(); }; BADGE.last = badgeCount(S.view) || 0;
+      document.dispatchEvent(new Event('visibilitychange'));
+      sync = window.__sy;
+      return [document.getElementById('connText') === el, document.getElementById('connText').value];
+    }""")
+    check(kept == [True, 'typed text kept'], 'text typed into an input survives returning to the app: %s' % kept)
+    check(len(pg.evaluate('window.__b2')) == 1, 'returning to the app applies its own icon number once more: %s' % pg.evaluate('window.__b2'))
+    # when the board view cannot be built, the icon number is cleared
+    pg.evaluate("window.__b2 = []; window.__bv = boardView; boardView = function () { throw new Error('no view'); }; BADGE.last = 3; render();")
+    check(pg.evaluate('window.__b2') == [0], 'a board view that cannot be built clears the icon number: %s' % pg.evaluate('window.__b2'))
+    pg.evaluate("boardView = window.__bv; render();")
+    ctx.unroute('https://script.google.com/**'); ctx.route('https://script.google.com/**', relay)
+    # demo ignores the open parameter
+    pgd = b.new_context(viewport={'width': 390, 'height': 844}).new_page()
+    pgd.goto(BASE + '?demo&open=start'); pgd.wait_for_selector('text=Sample data')
+    check(pgd.evaluate('S.demo && !S.sess') and pgd.is_visible('section.pace'), 'demo ignores open=start: sample Today, no session')
     # Desktop + dark
     pg2 = b.new_context(viewport={'width': 1280, 'height': 900}, color_scheme='dark').new_page()
     pg2.goto(BASE + '?demo')
@@ -405,6 +500,8 @@ with sync_playwright() as p:
     check(q.is_visible('h2:text("Notifications")'), 'Notifications block renders in settings')
     q.wait_for_selector('text=Notifications on this device:', timeout=8000)
     check(q.is_visible('text=Off') and q.is_visible('[data-a=pushon]'), 'device starts Off with a Turn on button')
+    HINT = 'text=Reminders come from the sheet at the times set there. The number on the icon is the sessions still owed today; it changes when a reminder arrives and when the app is open.'
+    check(q.is_visible(HINT) and q.locator(HINT).bounding_box()['y'] > q.locator('text=Notifications on this device:').bounding_box()['y'], 'settings hint about reminders shows under the on/off line')
     before = len(rows(dump(), 'Notification Devices')) if 'Notification Devices' in dump() else 0
     q.click('[data-a=pushon]')
     q.wait_for_selector('[data-a=pushoff]', timeout=8000)

@@ -1071,7 +1071,7 @@ test('board: one call returns pace, settings, done statuses, marks and curriculu
   assert.strictEqual(env.state.calls.writes, 0, 'zero writes');
   assert.strictEqual(env.state.flushes, flushes);
   assert.deepStrictEqual(Object.keys(r.data).sort(), ['curriculum', 'doneStatuses', 'marks', 'notes', 'now', 'pace', 'refreshed', 'settings', 'today', 'tz', 'version']);
-  assert.strictEqual(r.data.version, '1.3.0');
+  assert.strictEqual(r.data.version, '1.4.0');
   assert.strictEqual(typeof r.data.tz, 'string');
   assert.strictEqual(r.data.tz, env.state.sheetTz || env.state.tz, 'the spreadsheet time zone');
   assert.strictEqual(r.data.today, '2031-03-11');
@@ -1354,8 +1354,8 @@ test('board: the added code uses none of the services Apps Script lacks, and onl
   assert.ok(src.indexOf('/* ---------- pace ledger ---------- */') < src.indexOf('/* ---------- app screens: board ---------- */'));
 });
 
-test('the version is 1.3.0', () => {
-  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.3.0');
+test('the version is 1.4.0', () => {
+  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.4.0');
 });
 test('Code.gs holds only syntax the Apps Script editor parses (no BigInt literals, arrows, backticks, let/const/class)', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
@@ -1379,6 +1379,867 @@ test('the P-256 constants match the curve Node reports', () => {
   // p and b: y^2 = x^3 - 3x + b (mod p) for the generator and Node-made points
   const pts = [g, ...[0, 1].map(() => { const e = crypto.createECDH('prime256v1'); e.generateKeys(); const k = e.getPublicKey(); return [big(k.subarray(1, 33)), big(k.subarray(33, 65))]; })];
   pts.forEach(([x, y]) => assert.strictEqual(((y * y - x * x * x + BigInt(3) * x - B) % P + P) % P, BigInt(0)));
+});
+
+
+/* ---------- reminders ---------- */
+
+const RDAY = '2031-03-11';
+const hm = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
+const clk = m => String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const atMin = (env, min, day) => { env.state.now = new Date(Date.parse((day || RDAY) + 'T00:00:00Z') - 8 * 3600000 + min * 60000); };
+const dateOf = (min, day) => new Date(Date.parse((day || RDAY) + 'T00:00:00Z') - 8 * 3600000 + min * 60000);
+const timeCell = (h, m) => new Date(Date.UTC(1970, 0, 1, h, m) - 8 * 3600000); // a time-only cell as Sheets hands it over (test zone is UTC+8)
+const RSET = { 'Reminders on': 'yes', 'Window start': '06:05', 'Window end': '21:35', 'First ask time': '08:25', 'Middle times': '11:55, 15:05, 18:45', 'Last call minutes before end': 25,
+  'Minimum gap minutes': 20, 'Calendar hold': 'yes', 'Docket morning study item': 'Item C', 'Docket later study item': 'Item D' };
+function setTab(env, tab, vals) {
+  const sh = env.state.sheets[tab];
+  Object.keys(vals).forEach(label => { const i = sh.rows.findIndex(r => r[0] === label); assert.ok(i > 0, label); sh.rows[i][1] = vals[label]; });
+}
+const setRemind = (env, vals) => setTab(env, 'Reminder Settings', vals);
+function setWording(env, slot, state, title, body) {
+  const i = env.state.sheets['Reminder Wording'].rows.findIndex(r => r[0] === slot && r[1] === state);
+  assert.ok(i > 0, slot + state);
+  env.state.sheets['Reminder Wording'].rows[i][2] = title; env.state.sheets['Reminder Wording'].rows[i][3] = body;
+}
+function remindWorld(o) {
+  o = Object.assign({ packs: 24, set: {}, devices: 1, docket: false, wording: true, start: 0 }, o || {});
+  const env = paceWorld({ answers: o.answers || [], quiz: [], packs: o.packs, now: dateOf(o.start).toISOString(), sheetTz: o.sheetTz, set: Object.assign({}, BASE_SET, o.paceSet) });
+  setRemind(env, Object.assign({}, RSET, o.set));
+  if (o.wording) {
+    setWording(env, 'Any', 'Not kept', 'Title NK', 'NK-MARK owed {owed} of {min}');
+    setWording(env, 'Any', 'Kept', 'Title K', 'K-MARK owed {owed} of {min}');
+  }
+  env.rcv = [];
+  for (let i = 0; i < o.devices; i++) { const r = receiver(); addDevice(env, r, 'Device ' + i); env.rcv.push(r); }
+  if (o.docket) env.linkDocket(o.docket === true ? {} : o.docket);
+  env.state.pushes.length = 0;
+  return env;
+}
+const logOf = env => env.rows('Reminder Log').slice(1).map(r => ({ date: r[0], slot: Number(r[1]), role: r[2], planned: r[3], due: r[4], status: r[5], state: r[6], tries: Number(r[7]), sentAt: r[8], badge: r[9], devices: r[10], title: r[11], body: r[12], reason: r[13], source: r[14] }));
+const sentOf = env => logOf(env).filter(r => r.status === 'sent').map(r => ({ slot: r.slot, at: r.sentAt.slice(11, 16), state: r.state, badge: r.badge, body: r.body }));
+function learn(env, id, day, at) {
+  env.post({ action: 'push', progress: [{ id, topic: 'T', outcome: 'O', status: 'Learned', step: '6', learnedOn: day || RDAY, rc: '0', nextReview: '', misses: '0', updated: (day || RDAY) + ' ' + (at || '10:00') + ':00' }] });
+}
+/** One day minute by minute: the timer runs every fifth minute unless an outage covers it; script.at maps a minute to world events. */
+async function replayDay(env, script) {
+  script = script || {};
+  for (let m = 0; m < 1440; m++) {
+    atMin(env, m, script.day);
+    [].concat((script.at && script.at[m]) || []).forEach(f => f(env));
+    const out = (script.outage || []).some(([a, b]) => m >= a && m < b);
+    if (m % 5 === 0 && !out) env.ctx.remindTick();
+  }
+  const res = { sends: sentOf(env), log: logOf(env), last: null, payload: null };
+  if (env.state.pushes.length) {
+    const p = lastPush(env), rc = env.rcv.find(r => r.endpoint === p.url);
+    if (rc) res.payload = JSON.parse((await decryptFor(rc, p.bytes)).toString('utf8'));
+  }
+  return res;
+}
+const PN = { status: 'ok', today: RDAY, owedToday: 2, minToday: 2, targetToday: 4, pileTotal: 3, pile: [['2031-03-08', '2031-03-12', 1], ['2031-03-09', '2031-03-12', 2], ['2031-03-10', '2031-03-14', 1]], streak: 9, streakAtRisk: true,
+  longestStreak: 12, keptThisMonth: 7, minRate: 0.92, targetRate: 1.38, targetOn: true, laterDaysLeft: 20, earlierDaysLeft: 13, behindLater: 2.4, behindEarlier: -4.6 };
+const PX = { sessions: 1, nextPack: '4.1.1', reviews: 3, left: 120, end: '21:35', slot: 2, slots: 5, today: RDAY };
+const CFG0 = () => plain(PC.remindParse_(Object.keys(RSET).map(k => [k, RSET[k]])));
+
+test('remind: setup makes the five tabs with labels and notes, no values, no trigger, and never overwrites', () => {
+  const env = fresh();
+  assert.deepStrictEqual(env.rows('Reminder Settings')[0], ['Setting', 'Value', 'Note']);
+  const rows = env.rows('Reminder Settings').slice(1);
+  assert.strictEqual(rows.length, 15);
+  assert.deepStrictEqual(rows.map(r => r[0]), ['Reminders on', 'Window start', 'Window end', 'First ask time', 'Middle times', 'Last call minutes before end', 'Minimum gap minutes', 'Calendar hold', 'Notification title',
+    'Docket starts first ask', 'Docket morning study item', 'Docket later study item', 'Docket ticks', 'Status', 'Docket link']);
+  assert.ok(rows.every(r => r[1] === '' && r[2].length > 10));
+  assert.ok(rows.every(r => !/\d{1,2}:\d{2}/.test(r[2])), 'the notes give no example times');
+  assert.strictEqual(rows[0][2], 'Yes lets the timer send reminders. Blank or no sends nothing.');
+  assert.ok(/Core setting or its Any time today list/.test(rows[10][2]) && /Core setting or its Any time today list/.test(rows[11][2]));
+  assert.deepStrictEqual(env.rows('Reminder Wording')[0], ['Slot', 'State', 'Title', 'Body', 'Note']);
+  const w = env.rows('Reminder Wording').slice(1);
+  assert.strictEqual(w.length, 12);
+  assert.deepStrictEqual(w.map(r => r[0] + '/' + r[1]), ['1/Not kept', '1/Kept', '2/Not kept', '2/Kept', '3/Not kept', '3/Kept', '4/Not kept', '4/Kept', 'Last/Not kept', 'Last/Kept', 'Any/Not kept', 'Any/Kept']);
+  assert.strictEqual(w[0][4], 'Slot 1 is the first ask. Last is the last call. Any is used by a slot that has no row of its own.');
+  assert.ok(w.slice(1).every(r => r[2] === '' && r[3] === '' && r[4] === ''));
+  assert.deepStrictEqual(env.rows('Reminder Plan'), [['Date', 'Slot', 'Time', 'Not kept title', 'Not kept body', 'Kept title', 'Kept body', 'Written by', 'Written at']]);
+  assert.deepStrictEqual(env.rows('Reminder Log')[0], ['Date', 'Slot', 'Role', 'Planned', 'Due', 'Status', 'State', 'Tries', 'Sent at', 'Badge', 'Devices', 'Title', 'Body', 'Reason', 'Source', 'Updated']);
+  assert.deepStrictEqual(env.rows('Docket Log'), [['Date', 'Item', 'Code', 'Status', 'Tries', 'Updated', 'Note']]);
+  const names = ['Reminder Settings', 'Reminder Wording', 'Reminder Plan', 'Reminder Log', 'Docket Log'];
+  setRemind(env, { 'Window start': '06:35', 'Notification title': 'Mine' });
+  setWording(env, '2', 'Kept', 'T', 'B');
+  const before = names.map(n => JSON.stringify(env.state.sheets[n]));
+  env.ctx.setup();
+  assert.deepStrictEqual(names.map(n => JSON.stringify(env.state.sheets[n])), before);
+  assert.strictEqual(env.state.triggers.length, 0);
+  // a wording tab that already has some rows keeps them and gets only the missing ones
+  const e2 = makeEnv(); e2.seed('Reminder Wording', [['Slot', 'State', 'Title', 'Body', 'Note'], ['Any', 'Kept', 'mine', '', '']]);
+  e2.ctx.ensureRemindTabs_();
+  assert.strictEqual(e2.rows('Reminder Wording').length, 13);
+  assert.strictEqual(e2.rows('Reminder Wording')[1][2], 'mine');
+});
+
+test('remind: settings parse', () => {
+  const base = Object.assign({}, RSET), put = o => Object.keys(Object.assign({}, base, o)).map(k => [k, Object.assign({}, base, o)[k]]);
+  const c = plain(PC.remindParse_(put({})));
+  assert.deepStrictEqual([c.on, c.start, c.end, c.first, c.middle, c.lastMin, c.lastCall, c.gap, c.hold, c.dFirst, c.dTicks, c.dMorning, c.dLater, c.title],
+    [true, 365, 1295, 505, [715, 905, 1125], 25, 1270, 20, true, true, true, 'Item C', 'Item D', '']);
+  assert.deepStrictEqual([c.problems, c.slotProblems], [[], []]);
+  const blanks = plain(PC.remindParse_([['Reminders on', 'yes'], ['Window start', '6:05'], ['Window end', '21:35'], ['First ask time', '8:25'], ['Last call minutes before end', '25'], ['Calendar hold', 'no'], ['Docket ticks', 'No']]));
+  assert.deepStrictEqual([blanks.gap, blanks.hold, blanks.dFirst, blanks.dTicks, blanks.middle, blanks.start, blanks.problems, blanks.slotProblems], [0, false, true, false, [], 365, [], []]);
+  assert.strictEqual(plain(PC.remindParse_([['Reminders on', 'maybe']])).on, false);
+  const bad = o => { const r = plain(PC.remindParse_(put(o))); return r.problems.concat(r.slotProblems); };
+  assert.deepStrictEqual(bad({ 'Window start': '' }), ['Window start']);
+  assert.deepStrictEqual(bad({ 'Window start': '25:00' }), ['Window start']);
+  assert.deepStrictEqual(bad({ 'Window end': '06:05' }), ['Window end']);
+  assert.deepStrictEqual(bad({ 'Minimum gap minutes': 'x' }), ['Minimum gap minutes']);
+  assert.deepStrictEqual(bad({ 'First ask time': '06:00' }), ['First ask time']);
+  assert.deepStrictEqual(bad({ 'First ask time': '' }), ['First ask time']);
+  assert.deepStrictEqual(bad({ 'Last call minutes before end': 0 }), ['Last call minutes before end']);
+  assert.deepStrictEqual(bad({ 'Last call minutes before end': 1000 }), ['Last call minutes before end']);
+  assert.deepStrictEqual(bad({ 'Middle times': '15:05, 11:55' }), ['Middle times']);
+  assert.deepStrictEqual(bad({ 'Middle times': '08:25' }), ['Middle times']);
+  assert.deepStrictEqual(bad({ 'Middle times': '12:00, nope' }), ['Middle times']);
+  assert.deepStrictEqual(bad({ 'Middle times': '09:00, 10:00, 11:00, 12:00, 13:00, 14:00, 15:00' }), ['Middle times']);
+  assert.deepStrictEqual(bad({ 'Middle times': '09:00, 10:00, 11:00, 12:00, 13:00, 14:00' }), []);
+  assert.deepStrictEqual(plain(PC.remindIssues_(PC.remindParse_(put({ 'First ask time': '' })), true)), []);
+  // through the sheet: date cells and text cells read the same, and a bad value stops everything with a status
+  const env = remindWorld();
+  setRemind(env, { 'Window start': timeCell(6, 5), 'Window end': timeCell(21, 35), 'First ask time': timeCell(8, 25), 'Middle times': timeCell(11, 55) });
+  const sr = plain(env.ctx.remindSetRead_());
+  assert.deepStrictEqual([sr.cfg.start, sr.cfg.end, sr.cfg.first, sr.cfg.middle], [365, 1295, 505, [715]]);
+  setRemind(env, { 'Window start': '' });
+  atMin(env, 505); env.ctx.remindTick();
+  assert.strictEqual(env.state.sheets['Reminder Settings'].rows[14][1], 'needs settings: Window start');
+  assert.strictEqual(env.state.pushes.length, 0);
+  assert.strictEqual(env.rows('Reminder Log').length, 1);
+  setRemind(env, { 'Window start': '06:05', 'Reminders on': '' });
+  env.ctx.remindTick();
+  assert.strictEqual(env.state.sheets['Reminder Settings'].rows[14][1], 'off');
+  assert.strictEqual(env.state.pushes.length, 0);
+});
+
+test('remind: day plan from settings', () => {
+  const p = plain(PC.remindDayPlan_(CFG0(), [], RDAY));
+  assert.strictEqual(p.source, 'settings'); assert.strictEqual(p.problem, '');
+  assert.deepStrictEqual(p.slots.map(s => [s.slot, s.role, s.planned]), [[1, 'first', 505], [2, 'middle', 715], [3, 'middle', 905], [4, 'middle', 1125], [5, 'last', 1270]]);
+  assert.strictEqual(p.slots[4].planned, 1295 - 25);
+  const none = plain(PC.remindDayPlan_(plain(PC.remindParse_([['Reminders on', 'yes']])), [], RDAY));
+  assert.deepStrictEqual(none.slots, []);
+  const noMid = plain(PC.remindDayPlan_(plain(PC.remindParse_(Object.keys(RSET).filter(k => k !== 'Middle times').map(k => [k, RSET[k]]))), [], RDAY));
+  assert.deepStrictEqual(noMid.slots.map(s => s.role), ['first', 'last']);
+});
+
+test('remind: plan tab wins and a bad set falls back', () => {
+  const pr = (slot, time, date) => ({ date: date || RDAY, slot, time });
+  const good = [pr('1', '07:00'), pr('2', '12:00'), pr(3, '20:00')];
+  const g = plain(PC.remindDayPlan_(CFG0(), good.concat([pr('1', '07:00', '2031-03-12')]), RDAY));
+  assert.strictEqual(g.source, 'plan'); assert.strictEqual(g.problem, '');
+  assert.deepStrictEqual(g.slots.map(s => [s.slot, s.role, s.planned]), [[1, 'first', 420], [2, 'middle', 720], [3, 'last', 1200]]);
+  const reject = (rows, why) => {
+    const r = plain(PC.remindDayPlan_(CFG0(), rows, RDAY));
+    assert.strictEqual(r.source, 'settings'); assert.ok(r.problem.indexOf('plan rejected: ') === 0, r.problem); assert.ok(r.problem.indexOf(why) > 0, r.problem);
+    assert.strictEqual(r.slots.length, 5);
+  };
+  reject([pr('1', '07:00'), pr('3', '12:00')], 'slots are not 1 to n');
+  reject([pr('1', '07:00'), pr('1', '08:00')], 'duplicate');
+  reject([pr('1', '12:00'), pr('2', '07:00')], 'not in order');
+  reject([pr('1', '05:00'), pr('2', '07:00')], 'outside the window');
+  reject([pr('1', '07:00'), pr('2', '21:36')], 'outside the window');
+  reject([pr('1', '07:00')], '2 to 8');
+  reject(Array.from({ length: 9 }, (_, i) => pr(String(i + 1), clk(420 + i * 30))), '2 to 8');
+  reject([pr('1', '07:00'), pr('2', 'late')], 'HH:MM');
+  assert.strictEqual(plain(PC.remindDayPlan_(CFG0(), Array.from({ length: 8 }, (_, i) => pr(String(i + 1), clk(420 + i * 30))), RDAY)).source, 'plan');
+  // through the sheet
+  const env = remindWorld();
+  env.append('Reminder Plan', [RDAY, '1', '07:00', 'Plan NK title', 'Plan NK body', '', '', 'planner', '']); env.append('Reminder Plan', [RDAY, '2', '12:00', '', '', '', '', '', '']); env.append('Reminder Plan', [RDAY, '3', '20:00', '', '', '', '', '', '']);
+  atMin(env, 365); env.ctx.remindTick();
+  assert.deepStrictEqual(logOf(env).map(r => [r.slot, r.planned, r.source, r.reason]), [[1, '07:00', 'plan', ''], [2, '12:00', 'plan', ''], [3, '20:00', 'plan', '']]);
+  const bad = remindWorld();
+  bad.append('Reminder Plan', [RDAY, '1', '07:00', '', '', '', '', '', '']); bad.append('Reminder Plan', [RDAY, '4', '08:00', '', '', '', '', '', '']);
+  atMin(bad, 365); bad.ctx.remindTick();
+  assert.deepStrictEqual(logOf(bad).map(r => [r.slot, r.planned, r.source]), [[1, '08:25', 'settings'], [2, '11:55', 'settings'], [3, '15:05', 'settings'], [4, '18:45', 'settings'], [5, '21:10', 'settings']]);
+  assert.ok(logOf(bad).every(r => r.reason === 'plan rejected: slots are not 1 to n'));
+  assert.strictEqual(bad.rows('Reminder Plan').length, 3, 'the plan tab is never written');
+});
+
+const DC = { on: true, start: 365, end: 1295, gap: 20, hold: true };
+const DR = (slot, role, planned, o) => Object.assign({ slot, role, planned, due: null, status: 'planned', tries: 0 }, o || {});
+const DROWS = () => [DR(1, 'first', 505), DR(2, 'middle', 715), DR(3, 'middle', 905), DR(4, 'middle', 1125), DR(5, 'last', 1270)];
+const DPACE = { usable: true, done: false, kept: false, owed: 2, keptByLog: false };
+const dec = o => plain(PC.remindDecide_(Object.assign({ now: 505, cfg: DC, rows: DROWS(), pace: DPACE, docketSeen: null, busy: null }, o)));
+
+test('remind: decide table', () => {
+  let d = dec({ cfg: Object.assign({}, DC, { on: false }) });                                   // R0
+  assert.deepStrictEqual([d.send, d.updates, d.needLedger, d.pollDocket], [null, [], false, false]);
+  d = dec({ now: 300 });                                                                          // R1
+  assert.deepStrictEqual([d.send, d.updates, d.pollDocket], [null, [], false]);
+  d = dec({ now: 425, docketSeen: 422 });                                                         // R2: after window start, before the planned time
+  assert.deepStrictEqual(d.updates, [{ slot: 1, due: 422, reason: 'Docket tick seen at 07:02' }]);
+  assert.deepStrictEqual([d.send.slot, d.send.state], [1, 'not kept']);
+  d = dec({ now: 365, docketSeen: 340 });                                                         // R2: tick before the window start
+  assert.deepStrictEqual(d.updates, [{ slot: 1, due: 365, reason: 'Docket tick seen at 05:40' }]);
+  assert.strictEqual(d.send.slot, 1);
+  d = dec({ now: 600, docketSeen: 560 });                                                         // R2: after the planned time, no change
+  assert.ok(!d.updates.some(u => u.due !== undefined)); assert.strictEqual(d.send.slot, 1);
+  d = dec({ now: 600, docketSeen: 450, rows: [DR(1, 'first', 505, { due: 480 })].concat(DROWS().slice(1)) });
+  assert.ok(!d.updates.some(u => u.reason && /Docket/.test(u.reason)), 'a row that already has a due is not moved again');
+  d = dec({ now: 1300 });                                                                         // R3
+  assert.deepStrictEqual(d.updates.map(u => [u.slot, u.status, u.reason]), [1, 2, 3, 4, 5].map(n => [n, 'missed', 'window closed']));
+  assert.strictEqual(d.send, null);
+  d = dec({ now: 1300, rows: [DR(1, 'first', 505, { status: 'sent' })].concat(DROWS().slice(1)) });
+  assert.strictEqual(d.updates.length, 4);
+  d = dec({ pace: Object.assign({}, DPACE, { done: true }) });                                    // R4
+  assert.deepStrictEqual(d.updates.map(u => [u.status, u.reason]).filter((x, i) => i === 0), [['cancelled', 'no packs left']]);
+  d = dec({ pace: Object.assign({}, DPACE, { kept: true, owed: 0 }) });
+  assert.deepStrictEqual([d.updates.length, d.updates[0].status, d.updates[0].reason, d.send], [5, 'cancelled', 'minimum met', null]);
+  d = dec({ pace: Object.assign({}, DPACE, { kept: true, owed: 1 }) });
+  assert.strictEqual(d.send.state, 'kept');
+  d = dec({ now: 400 });                                                                          // R5
+  assert.deepStrictEqual([d.send, d.updates, d.needLedger, d.pollDocket], [null, [], false, true]);
+  d = dec({ now: 505 });
+  assert.deepStrictEqual([d.needLedger, d.pollDocket, d.send.slot], [true, false, 1]);
+  d = dec({ now: 1000 });                                                                         // R6: the latest due wins
+  assert.deepStrictEqual(d.updates.map(u => [u.slot, u.status, u.reason]), [[1, 'merged', 'merged into slot 3'], [2, 'merged', 'merged into slot 3']]);
+  assert.strictEqual(d.send.slot, 3);
+  d = dec({ now: 905, rows: [DR(1, 'first', 505, { status: 'sent' }), DR(2, 'middle', 715, { status: 'sent' }), DR(3, 'middle', 905), DR(4, 'middle', 915), DR(5, 'last', 1270)] });   // R7
+  assert.deepStrictEqual([d.send, d.updates], [null, [{ slot: 3, status: 'merged', reason: 'next slot within gap' }]]);
+  d = dec({ now: 905, busy: null, rows: [DR(1, 'first', 505, { status: 'sent' }), DR(2, 'middle', 715, { status: 'sent' }), DR(3, 'middle', 905), DR(4, 'middle', 925), DR(5, 'last', 1270)] });
+  assert.strictEqual(d.send.slot, 3, 'a successor exactly the gap away does not merge');
+  const open3 = [DR(1, 'first', 505, { status: 'sent' }), DR(2, 'middle', 715, { status: 'sent' })].concat(DROWS().slice(2));
+  d = dec({ now: 905, busy: undefined, rows: open3 });                                           // R8
+  assert.deepStrictEqual([d.send, d.needCalendar, d.updates], [null, true, []]);
+  d = dec({ now: 905, busy: 940, rows: open3 });
+  assert.deepStrictEqual([d.send, d.updates], [null, [{ slot: 3, status: 'held', due: 940, reason: 'calendar event until 15:40' }]]);
+  d = dec({ now: 905, busy: 'unreadable', rows: open3 });
+  assert.deepStrictEqual([d.send.slot, d.send.reason], [3, 'calendar unreadable; sent on time']);
+  d = dec({ now: 905, busy: null, rows: open3, cfg: Object.assign({}, DC, { hold: false }) });
+  assert.deepStrictEqual([d.send.slot, d.needCalendar], [3, false]);
+  d = dec({ now: 1270, busy: 1320, rows: [1, 2, 3, 4].map(n => DR(n, 'middle', 100 * n, { status: 'sent' })).concat([DR(5, 'last', 1270)]) });  // the last call is never held
+  assert.deepStrictEqual([d.send.slot, d.needCalendar, d.updates], [5, false, []]);
+  d = dec({ now: 940, busy: null, rows: [DR(1, 'first', 505, { status: 'sent' }), DR(2, 'middle', 715, { status: 'held', due: 940 }), DR(3, 'middle', 905), DR(4, 'middle', 1125), DR(5, 'last', 1270)] });
+  assert.deepStrictEqual([d.updates.map(u => [u.slot, u.status, u.reason]), d.send.slot], [[[2, 'merged', 'merged into slot 3']], 3]);   // a held row never stacks with its successor
+  d = dec({ now: 905, busy: null, rows: [DR(1, 'first', 505, { status: 'sent' }), DR(2, 'middle', 715, { status: 'held', due: 940 }), DR(3, 'middle', 905), DR(4, 'middle', 1125), DR(5, 'last', 1270)] });
+  assert.deepStrictEqual([d.send.slot, d.updates], [3, []], 'a held row that is not due yet waits');
+  d = dec({ pace: { usable: false, done: false, kept: false, owed: 0, keptByLog: false } });      // R9
+  assert.deepStrictEqual([d.send.state, d.send.slot], ['plain', 1]);
+  d = dec({ pace: { usable: false, done: false, kept: false, owed: 0, keptByLog: true } });
+  assert.deepStrictEqual([d.send, d.updates], [null, [{ slot: 1, status: 'skipped', reason: 'pace figures unavailable' }]]);
+  d = dec({ pace: Object.assign({}, DPACE, { kept: false }) });                                   // R10
+  assert.strictEqual(d.send.state, 'not kept');
+  d = dec({ rows: [DR(1, 'first', 505, { status: 'failed', tries: 2 })].concat(DROWS().slice(1)) });
+  assert.deepStrictEqual([d.send.slot], [1], 'a failed row with fewer than three tries is open');
+  d = dec({ rows: [DR(1, 'first', 505, { status: 'failed', tries: 3 })].concat(DROWS().slice(1)) });
+  assert.strictEqual(d.send, null);
+});
+
+test('remind: wording precedence and placeholders', () => {
+  const W = [{ slot: '2', state: 'Not kept', title: 'S2 title', body: 'S2 body' }, { slot: 'Last', state: 'Kept', title: 'L title', body: '' }, { slot: 'Any', state: 'Not kept', title: 'Any title', body: 'Any body' },
+    { slot: 'Any', state: 'Kept', title: '', body: 'Any kept body' }];
+  const plan = { notKeptTitle: 'P title', notKeptBody: '', keptTitle: '', keptBody: 'P kept body' };
+  const pick = (slot, state, pr, w, cfg) => plain(PC.remindPick_(slot, 5, state, pr, w === undefined ? W : w, cfg || { title: '' }));
+  assert.deepStrictEqual(pick(2, 'not kept', plan), { title: 'P title', body: 'S2 body' });              // plan cell, then the slot row
+  assert.deepStrictEqual(pick(2, 'not kept', null), { title: 'S2 title', body: 'S2 body' });
+  assert.deepStrictEqual(pick(3, 'not kept', plan), { title: 'P title', body: 'Any body' });             // then Any
+  assert.deepStrictEqual(pick(5, 'kept', plan), { title: 'L title', body: 'P kept body' });              // Last for the last call; title from its row, body from the plan
+  assert.deepStrictEqual(pick(5, 'kept', null), { title: 'L title', body: 'Any kept body' });
+  assert.deepStrictEqual(pick(3, 'kept', null), { title: 'CFA Review', body: 'Any kept body' });          // title: setting, else the code fallback
+  assert.deepStrictEqual(pick(3, 'kept', null, W, { title: 'Set title' }), { title: 'Set title', body: 'Any kept body' });
+  assert.deepStrictEqual(pick(4, 'not kept', null, []), { title: 'CFA Review', body: PC.REMIND_FALLBACK_.notKept });
+  assert.deepStrictEqual(pick(4, 'kept', null, []), { title: 'CFA Review', body: PC.REMIND_FALLBACK_.kept });
+  assert.deepStrictEqual(pick(2, 'plain', plan), { title: 'CFA Review', body: PC.REMIND_FALLBACK_.plain });
+  assert.strictEqual(pick(5, 'not kept', null).body, 'Any body', 'a row for slot 5 is not used for the last call, which uses Last');
+  const v = plain(PC.remindVars_(PN, PX));
+  assert.deepStrictEqual(v, { owed: '2', min: '2', target: '4', targetLeft: '3', sessions: '1', streak: '9', longest: '12', keptMonth: '7', pile: '3', pileNext: '2031-03-12', pileNextDays: '1', pileNextN: '3',
+    behindLater: '2', behindEarlier: '-5', gapLater: '2 behind', gapEarlier: '5 ahead', laterDays: '20', earlierDays: '13', minRate: '0.92', targetRate: '1.38', nextPack: '4.1.1', reviews: '3', left: '120', end: '21:35', slot: '2', slots: '5' });
+  const off = plain(PC.remindVars_(Object.assign({}, PN, { targetOn: false, targetToday: null, behindEarlier: null, earlierDaysLeft: null, targetRate: null, longestStreak: null, keptThisMonth: null, pile: [], pileTotal: 0, behindLater: 0 }), { sessions: null }));
+  assert.deepStrictEqual([off.target, off.targetLeft, off.targetRate, off.behindEarlier, off.gapEarlier, off.earlierDays, off.longest, off.keptMonth, off.pileNext, off.pileNextDays, off.pileNextN, off.sessions, off.pile, off.gapLater, off.behindLater],
+    ['', '', '', '', '', '', '', '', '', '', '', '0', '0', 'on the line', '0']);
+  assert.strictEqual(plain(PC.remindVars_(Object.assign({}, PN, { targetToday: 4 }), { sessions: 6 })).targetLeft, '0');
+  const T = 'A {owed} of {min}\nTarget {target}\nB {gapEarlier}\nUnknown {nothing}\nplain line\n\nlast';
+  assert.strictEqual(PC.remindText_(T, v), 'A 2 of 2\nTarget 4\nB 5 ahead\nplain line\n\nlast');
+  assert.strictEqual(PC.remindText_(T, off), 'A 2 of 2\nplain line\n\nlast');
+  assert.strictEqual(PC.remindText_('  {owed}  ', v), '2');
+  assert.strictEqual(PC.remindText_('{owed}{min}', { owed: 0, min: '' }), '', 'a zero is not blank, an empty value is');
+  assert.strictEqual(PC.remindText_('{owed} left', { owed: 0 }), '0 left');
+  assert.strictEqual(PC.remindText_('x'.repeat(500), {}, 100).length, 100);
+  // caps through a real send
+  const env = remindWorld();
+  setWording(env, 'Any', 'Not kept', 'T'.repeat(150), 'B'.repeat(400));
+  atMin(env, 505); env.ctx.remindTick();
+  const row = logOf(env)[0];
+  assert.deepStrictEqual([row.title.length, row.body.length], [100, 300]);
+});
+
+const NO_SESSIONS = { npm: 0 };
+test('replay: no session all day', async () => {
+  const env = remindWorld();
+  const r = await replayDay(env, {});
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.at, s.state, s.badge]), [[1, '08:25', 'not kept', '2'], [2, '11:55', 'not kept', '2'], [3, '15:05', 'not kept', '2'], [4, '18:45', 'not kept', '2'], [5, '21:10', 'not kept', '2']]);
+  assert.ok(r.sends.every(s => /^NK-MARK owed 2 of 2$/.test(s.body)));
+  assert.ok(r.sends.every(s => hm(s.at) >= 365 && hm(s.at) <= 1295));
+  assert.strictEqual(env.state.pushes.length, 5);
+  assert.deepStrictEqual(Object.keys(r.payload), ['title', 'body', 'url', 'tag', 'badge', 'day', 'slot']);
+  assert.deepStrictEqual([r.payload.tag, r.payload.badge, r.payload.day, r.payload.slot, r.payload.url, r.payload.title], ['cfa-remind', 2, RDAY, 5, './?open=start', 'Title NK']);
+  assert.ok(r.log.every(x => x.devices === '1 of 1 accepted' || x.status !== 'sent'));
+});
+
+test('replay: one session mid-morning', async () => {
+  const env = remindWorld({ docket: true });
+  const r = await replayDay(env, { at: { 612: e => learn(e, '1.1.90', RDAY, '10:12') } });
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.at, s.state, s.badge]), [[1, '08:25', 'not kept', '2'], [2, '11:55', 'kept', '1'], [3, '15:05', 'kept', '1'], [4, '18:45', 'kept', '1'], [5, '21:10', 'kept', '1']]);
+  assert.ok(r.sends.slice(1).every(s => /^K-MARK/.test(s.body) && !/NK-MARK/.test(s.body)));
+  const log = env.rows('Docket Log').slice(1);
+  const morning = log.filter(x => x[0] === RDAY && x[1] === 'morning');
+  assert.strictEqual(morning.length, 1); assert.strictEqual(morning[0][3], 'set');
+  assert.ok(morning[0][5].slice(11, 16) <= '10:20', morning[0][5]); // codes older than a quarter hour are read first, the tick follows on the next run
+  assert.ok(env.state.docket.days[RDAY].ticks.split(',').indexOf('c2') >= 0);
+});
+
+test('replay: minimum met before midday', async () => {
+  const env = remindWorld({ docket: true });
+  const r = await replayDay(env, { at: { 580: e => learn(e, '1.1.90', RDAY, '09:40'), 650: e => learn(e, '1.1.91', RDAY, '10:50') } });
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.at]), [[1, '08:25']]);
+  assert.deepStrictEqual(r.log.filter(x => x.slot > 1).map(x => [x.status, x.reason]), [1, 2, 3, 4].map(() => ['cancelled', 'minimum met']));
+  const log = env.rows('Docket Log').slice(1).filter(x => x[0] === RDAY);
+  assert.deepStrictEqual(log.map(x => [x[1], x[3]]).sort(), [['later', 'set'], ['morning', 'set']]);
+  assert.deepStrictEqual(env.state.docket.days[RDAY].ticks.split(',').sort(), ['a0', 'c2']);
+});
+
+test('replay: calendar event over a slot', async () => {
+  const ev = (a, b) => [{ start: dateOf(hm(a)), end: dateOf(hm(b)) }];
+  let env = remindWorld(); env.state.events = ev('14:50', '15:40');
+  let r = await replayDay(env, {});
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.at]), [[1, '08:25'], [2, '11:55'], [3, '15:40'], [4, '18:45'], [5, '21:10']]);
+  assert.deepStrictEqual([r.log[2].due, r.log[2].reason], ['15:40', 'calendar event until 15:40']);
+  env = remindWorld(); env.state.events = ev('18:30', '19:20');
+  r = await replayDay(env, {});
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.at]).slice(3), [[4, '19:20'], [5, '21:10']]);
+  env = remindWorld(); env.state.events = ev('20:50', '22:00');
+  r = await replayDay(env, {});
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.at]).slice(3), [[4, '18:45'], [5, '21:10']], 'the last call is not held');
+  env = remindWorld(); env.state.events = ev('11:30', '15:20');
+  r = await replayDay(env, {});
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.at]), [[1, '08:25'], [3, '15:20'], [4, '18:45'], [5, '21:10']]);
+  assert.deepStrictEqual([r.log[1].status, r.log[1].reason], ['merged', 'merged into slot 3']);
+});
+
+test('replay: Docket tick before the planned morning time', async () => {
+  const tick = (e, code) => { e.state.docket.days[RDAY] = { ticks: code, stamp: '2031-03-11T00:00:00.000Z' }; };
+  let env = remindWorld({ docket: true });
+  let r = await replayDay(env, { at: { 422: e => tick(e, 'c1') } });
+  assert.deepStrictEqual([r.sends[0].slot, r.sends[0].at, r.log[0].reason], [1, '07:05', 'Docket tick seen at 07:05']);
+  assert.strictEqual(r.sends.length, 5);
+  const reads = env.state.docket.calls.filter(c => !c.body.day);
+  assert.ok(reads.length > 0 && reads.every(c => c.at <= dateOf(425).getTime()), 'no poll after the first ask went out');
+  env = remindWorld({ docket: true });
+  r = await replayDay(env, { at: { 340: e => tick(e, 'c1') } });
+  assert.deepStrictEqual([r.sends[0].slot, r.sends[0].at, r.log[0].reason], [1, '06:05', 'Docket tick seen at 06:05']);
+  assert.ok(env.state.docket.calls.every(c => c.at >= dateOf(365).getTime()), 'nothing is polled before the window opens');
+  env = remindWorld({ docket: true });
+  r = await replayDay(env, {});
+  assert.strictEqual(r.sends[0].at, '08:25', 'no tick: the first ask goes at its planned time');
+  assert.ok(env.state.docket.calls.filter(c => !c.body.day).every(c => c.at < dateOf(505).getTime() + 1));
+});
+
+test('replay: trigger outage across two slots', async () => {
+  let env = remindWorld();
+  let r = await replayDay(env, { outage: [[660, 930]] });
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.at]), [[1, '08:25'], [3, '15:30'], [4, '18:45'], [5, '21:10']]);
+  assert.deepStrictEqual([r.log[1].status, r.log[1].reason], ['merged', 'merged into slot 3']);
+  env = remindWorld();
+  r = await replayDay(env, { outage: [[1100, 1440]] });
+  assert.deepStrictEqual(r.sends.map(s => s.slot), [1, 2, 3]);
+  assert.deepStrictEqual(r.log.slice(3).map(x => x.status), ['planned', 'planned']);
+  atMin(env, 0, '2031-03-12'); env.ctx.remindTick();
+  assert.deepStrictEqual(logOf(env).slice(3).map(x => [x.status, x.reason]), [['missed', 'day ended'], ['missed', 'day ended']]);
+});
+
+test('remind: at most once', async () => {
+  let env = remindWorld();
+  atMin(env, 365); env.ctx.remindTick();
+  atMin(env, 505); env.ctx.remindTick(); env.ctx.remindTick();
+  assert.strictEqual(env.state.pushes.length, 1);
+  assert.strictEqual(logOf(env)[0].tries, 1);
+  // a row left in sending is never sent again
+  env = remindWorld();
+  atMin(env, 365); env.ctx.remindTick();
+  env.state.sheets['Reminder Log'].rows[1][5] = 'sending';
+  atMin(env, 505); env.ctx.remindTick();
+  assert.deepStrictEqual([logOf(env)[0].status, logOf(env)[0].reason, env.state.pushes.length], ['sent', 'run ended during send', 0]);
+  // a push service that answers 500: three tries, then missed
+  env = remindWorld(); env.state.pushCodes = () => 500;
+  atMin(env, 365); env.ctx.remindTick();
+  [505, 510, 515, 520, 525].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  assert.deepStrictEqual([logOf(env)[0].status, logOf(env)[0].reason, logOf(env)[0].tries, env.state.pushes.length], ['missed', 'push failed 3 times', 3, 3]);
+  assert.strictEqual(logOf(env)[0].devices, '0 of 1 accepted');
+  // 1 of 2 accepted counts as sent
+  env = remindWorld({ devices: 2 }); env.state.pushCodes = [201, 500];
+  atMin(env, 365); env.ctx.remindTick(); atMin(env, 505); env.ctx.remindTick();
+  assert.deepStrictEqual([logOf(env)[0].status, logOf(env)[0].devices, env.state.pushes.length], ['sent', '1 of 2 accepted', 2]);
+  // no device
+  env = remindWorld({ devices: 0 });
+  atMin(env, 365); env.ctx.remindTick(); atMin(env, 505); env.ctx.remindTick();
+  assert.deepStrictEqual([logOf(env)[0].status, logOf(env)[0].reason], ['skipped', 'no device']);
+});
+
+test('remind: a session a minute before a slot changes or cancels it', () => {
+  let env = remindWorld();
+  [365, 505, 510].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  atMin(env, 714); learn(env, '1.1.90', RDAY, '11:54');
+  atMin(env, 715); env.ctx.remindTick();
+  assert.deepStrictEqual(sentOf(env).map(s => [s.slot, s.state, s.badge]), [[1, 'not kept', '2'], [2, 'kept', '1']]);
+  // rows written straight into the sheet, no push: the ledger run at send time sees them
+  env = remindWorld();
+  [365, 505].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  env.ctx.paceRun_();
+  atMin(env, 714);
+  env.append('Lesson Progress', ['1.1.92', 'T', 'O', 'Learned', '6', RDAY, 0, '', 0, '', '']);
+  atMin(env, 715); env.ctx.remindTick();
+  assert.deepStrictEqual(sentOf(env).map(s => [s.slot, s.state, s.badge]), [[1, 'not kept', '2'], [2, 'kept', '1']]);
+  env.append('Lesson Progress', ['1.1.93', 'T', 'O', 'Learned', '6', RDAY, 0, '', 0, '', '']);
+  atMin(env, 905); env.ctx.remindTick();
+  assert.deepStrictEqual(logOf(env).slice(2).map(x => [x.status, x.reason]), [['cancelled', 'minimum met'], ['cancelled', 'minimum met'], ['cancelled', 'minimum met']]);
+  assert.strictEqual(env.state.pushes.length, 2);
+});
+
+test('remind: pace unusable or done', () => {
+  let env = remindWorld({ paceSet: { 'Pace on': '' } });
+  [365, 505].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  assert.deepStrictEqual(sentOf(env).map(s => [s.slot, s.state, s.badge, s.body]), [[1, 'plain', '', 'No session logged today.']]);
+  env = remindWorld({ paceSet: { 'Pace on': '' }, answers: [RDAY] });
+  [365, 505].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  assert.deepStrictEqual([logOf(env)[0].status, logOf(env)[0].reason, env.state.pushes.length], ['skipped', 'pace figures unavailable', 0]);
+  env = remindWorld({ packs: 0 });
+  [365, 505].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  assert.deepStrictEqual([logOf(env)[0].status, logOf(env)[0].reason, env.state.pushes.length], ['cancelled', 'no packs left', 0]);
+});
+
+test('remind: timer start and stop', () => {
+  const env = fresh(); let shown = [];
+  env.ctx.dialog_ = (t, h) => shown.push([t, h]);
+  env.state.triggers.push({ getHandlerFunction: () => 'somethingElse' });
+  env.ctx.remindStartFromMenu(); env.ctx.remindStartFromMenu();
+  const mine = env.state.triggers.filter(t => t.getHandlerFunction() === 'remindTick');
+  assert.strictEqual(mine.length, 1);
+  assert.deepStrictEqual([mine[0].handler, mine[0].minutes], ['remindTick', 5]);
+  assert.strictEqual(env.state.triggers.length, 2);
+  assert.strictEqual(shown.length, 2);
+  env.ctx.remindStopFromMenu();
+  assert.deepStrictEqual(env.state.triggers.map(t => t.getHandlerFunction()), ['somethingElse']);
+  // the menu
+  const items = [];
+  const menu = { addItem(n, f) { items.push([n, f]); return menu; }, addToUi() { items.push('ui'); } };
+  env.ctx.SpreadsheetApp.getUi = () => ({ createMenu: () => menu });
+  env.ctx.onOpen();
+  assert.deepStrictEqual(items.slice(4), [['Reminders: start timer', 'remindStartFromMenu'], ['Reminders: stop timer', 'remindStopFromMenu'], ['Reminders: what would go out now', 'remindPreviewFromMenu'], ['Reminders: link Docket', 'docketLinkFromMenu'], 'ui']);
+  items.slice(4, 8).forEach(i => assert.strictEqual(typeof env.ctx[i[1]], 'function'));
+});
+
+test('remind: busy lock and errors', () => {
+  let env = remindWorld();
+  atMin(env, 505); env.state.lockBusy = true; env.resetCalls();
+  env.ctx.remindTick();
+  assert.deepStrictEqual([env.state.calls.writes, env.state.pushes.length, env.rows('Reminder Log').length], [0, 0, 1]);
+  env.state.lockBusy = false;
+  assert.strictEqual(env.state.lockHeld, false);
+  const real = env.ctx.paceBlock_;
+  env.ctx.paceBlock_ = () => { throw new Error('boom'); };
+  assert.doesNotThrow(() => env.ctx.remindTick());
+  assert.strictEqual(env.state.sheets['Reminder Settings'].rows[14][1], 'error: boom');
+  assert.strictEqual(env.state.lockHeld, false, 'the lock is released after an error');
+  assert.ok(/error$/.test(env.state.props.REMIND_LAST));
+  env.ctx.paceBlock_ = real;
+  env.ctx.remindTick();
+  assert.ok(/^on: /.test(env.state.sheets['Reminder Settings'].rows[14][1]));
+  assert.strictEqual(sentOf(env).length, 1);
+  // a missing tab is an error in Status, never a throw
+  const bare = makeEnv();
+  assert.doesNotThrow(() => bare.ctx.remindTick());
+});
+
+test('remind: calendar rules', () => {
+  let env = remindWorld();
+  env.state.events = [{ start: dateOf(0), end: dateOf(1440), allDay: true }, { start: dateOf(490), end: dateOf(560), status: 'NO' }];
+  [365, 505].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  assert.deepStrictEqual(sentOf(env).map(s => [s.slot, s.at]), [[1, '08:25']]);
+  env.state.events = [{ start: dateOf(490), end: dateOf(560), status: 'YES' }]; // an accepted event does hold
+  env = remindWorld(); env.state.events = [{ start: dateOf(490), end: dateOf(560), status: 'YES' }];
+  [365, 505, 560].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  assert.deepStrictEqual(sentOf(env).map(s => [s.slot, s.at]), [[1, '09:20']]);
+  env = remindWorld(); env.state.calThrows = true;
+  [365, 505].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  assert.deepStrictEqual([sentOf(env).length, logOf(env)[0].reason], [1, 'calendar unreadable; sent on time']);
+  env = remindWorld({ set: { 'Calendar hold': 'no' } }); env.state.events = [{ start: dateOf(490), end: dateOf(560) }];
+  [365, 505].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  assert.strictEqual(env.state.calReads, 0); assert.strictEqual(sentOf(env).length, 1);
+  env = remindWorld(); [365, 505].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  assert.strictEqual(env.state.calReads, 1, 'the calendar is read only when a reminder is due');
+});
+
+test('remind: idle runs are cheap', () => {
+  const env = remindWorld({ start: 360 });
+  env.ctx.paceRun_();
+  atMin(env, 240); env.ctx.remindTick();
+  env.resetCalls(); atMin(env, 245); env.ctx.remindTick();
+  assert.ok(env.state.calls.reads <= 4 && env.state.calls.writes === 0, JSON.stringify(env.state.calls));
+  atMin(env, 365); env.ctx.remindTick();
+  env.resetCalls(); atMin(env, 370); env.ctx.remindTick();
+  assert.ok(env.state.calls.reads <= 8 && env.state.calls.writes === 0, JSON.stringify(env.state.calls));
+  atMin(env, 1300); env.ctx.remindTick();
+  env.resetCalls(); atMin(env, 1305); env.ctx.remindTick();
+  assert.ok(env.state.calls.reads <= 4 && env.state.calls.writes === 0, JSON.stringify(env.state.calls));
+});
+
+test('remind: payload', async () => {
+  const env = remindWorld();
+  [365, 505].forEach(m => { atMin(env, m); env.ctx.remindTick(); });
+  let bytes = (await decryptFor(env.rcv[0], lastPush(env).bytes));
+  let p = JSON.parse(bytes.toString('utf8'));
+  assert.deepStrictEqual(Object.keys(p), ['title', 'body', 'url', 'tag', 'badge', 'day', 'slot']);
+  assert.ok(bytes.length < 3000);
+  assert.strictEqual(p.url, './?open=start');
+  // no next pack and a review due: the reviews screen
+  env.state.sheets['Lesson State'].rows[2][1] = 'done';
+  env.state.sheets['Lesson Progress'].rows[1][7] = RDAY;
+  atMin(env, 715); env.ctx.remindTick();
+  p = JSON.parse((await decryptFor(env.rcv[0], lastPush(env).bytes)).toString('utf8'));
+  assert.deepStrictEqual([p.url, p.slot, p.badge], ['./?open=reviews', 2, 2]);
+  // a pack to go on with beats the reviews
+  env.state.sheets['Lesson State'].rows[2][1] = '3';
+  atMin(env, 905); env.ctx.remindTick();
+  assert.strictEqual(JSON.parse((await decryptFor(env.rcv[0], lastPush(env).bytes)).toString('utf8')).url, './?open=start');
+  // plain state carries no badge
+  const off = remindWorld({ paceSet: { 'Pace on': '' } });
+  [365, 505].forEach(m => { atMin(off, m); off.ctx.remindTick(); });
+  p = JSON.parse((await decryptFor(off.rcv[0], lastPush(off).bytes)).toString('utf8'));
+  assert.deepStrictEqual(Object.keys(p), ['title', 'body', 'url', 'tag', 'day', 'slot']);
+});
+
+test('remind: dry run', () => {
+  const env = remindWorld({ docket: true });
+  env.ctx.paceRun_();
+  atMin(env, 505);
+  const props = JSON.stringify(env.state.props), sheets = JSON.stringify(Object.keys(env.state.sheets).filter(n => /Reminder|Docket Log|Notification/.test(n)).map(n => env.state.sheets[n]));
+  const calls = env.state.docket.calls.length;
+  const p = plain(env.ctx.remindPreview_());
+  assert.strictEqual(env.state.pushes.length, 0);
+  assert.strictEqual(env.state.docket.calls.length, calls);
+  assert.strictEqual(JSON.stringify(env.state.props), props);
+  assert.strictEqual(JSON.stringify(Object.keys(env.state.sheets).filter(n => /Reminder|Docket Log|Notification/.test(n)).map(n => env.state.sheets[n])), sheets);
+  assert.strictEqual(env.rows('Reminder Log').length, 1, 'no row is made');
+  assert.deepStrictEqual(p.rows.map(r => [r.slot, r.planned, r.status]), [[1, '08:25', 'planned'], [2, '11:55', 'planned'], [3, '15:05', 'planned'], [4, '18:45', 'planned'], [5, '21:10', 'planned']]);
+  assert.deepStrictEqual([p.decision.send, p.source, p.today, p.now, p.title, p.body, p.badge, p.url, p.devices, p.calendar],
+    [{ slot: 1, state: 'not kept' }, 'settings', RDAY, '08:25', 'Title NK', 'NK-MARK owed 2 of 2', 2, './?open=start', 1, 'free']);
+  assert.strictEqual(p.docket.linked, true);
+  assert.strictEqual(p.docket.codes, 'absent');
+  atMin(env, 400);
+  const q = plain(env.ctx.remindPreview_());
+  assert.strictEqual(q.decision.send, null);
+  assert.ok(q.title && q.body, 'the text of the next slot is shown');
+  const shown = []; env.ctx.dialog_ = (t, h) => shown.push(h);
+  env.ctx.remindPreviewFromMenu();
+  assert.ok(/Slot 1/.test(shown[0]));
+  const nl = remindWorld();
+  assert.strictEqual(plain(nl.ctx.remindPreview_()).docket.linked, false);
+});
+
+test('remind: code rules', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
+  const block = src.slice(src.indexOf('/* ---------- reminders: settings and plan ---------- */'));
+  assert.ok(block.length > 20000);
+  assert.ok(block.indexOf('/* ---------- reminders: decision ---------- */') > 0 && block.indexOf('/* ---------- reminders: sending and timer ---------- */') > 0 && block.indexOf('/* ---------- reminders: Docket link ---------- */') > 0);
+  assert.ok(src.indexOf('function doPost') < src.indexOf('/* ---------- reminders: settings and plan ---------- */'), 'the new sections come after doPost');
+  assert.strictEqual(src.split('\n')[0], '/** @OnlyCurrentDoc */');
+  assert.deepStrictEqual(block.match(/\b(TextEncoder|TextDecoder|crypto|Buffer|atob|btoa|setTimeout|setInterval|Math\.random|BigInt)\b/g), null);
+  assert.deepStrictEqual(block.match(/\b(let|const|class)\s|=>|`|[A-Za-z0-9_)\]]\s*\*\*\s*[A-Za-z0-9_(]|\?\.|\?\?|[(,\[]\s*\.\.\.[A-Za-z_]|\b[0-9]+n\b/g), null);
+  const code = block.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map(l => l.replace(/(^|\s)\/\/.*$/, '')).join('\n').replace(/var REMIND_FALLBACK_ = \{[\s\S]*?\n\};/, '');
+  assert.deepStrictEqual(code.match(/(^|[^0-9])[0-9]{1,2}:[0-9]{2}([^0-9]|$)/g), null, 'no time of day in the code');
+  assert.ok(!/[A-Za-z0-9_-]{32,}/.test(block), 'no long token in the new code');
+});
+
+/* ---------- docket link ---------- */
+
+const DKT = { url: 'https://script.google.com/macros/s/TESTONLY0000/exec', key: 'a'.repeat(32) };
+const DK_SET = { 'Reminders on': 'yes', 'Window start': '06:05', 'Window end': '21:35', 'First ask time': '08:25', 'Middle times': '11:55, 15:05, 18:45', 'Last call minutes before end': '25', 'Minimum gap minutes': '20',
+  'Calendar hold': 'yes', 'Docket starts first ask': 'yes', 'Docket morning study item': 'Item C', 'Docket later study item': 'Item D', 'Docket ticks': 'yes' };
+const linkStatus = env => env.state.sheets['Reminder Settings'].rows.find(r => r[0] === 'Docket link')[1];
+// A day in the test zone (UTC+8): sets the clock to the given time of day.
+function dkAt(env, hhmm, ymd) {
+  const p = hhmm.split(':').map(Number), d = String(ymd || '2026-11-25').split('-').map(Number);
+  env.state.now = new Date(Date.UTC(d[0], d[1] - 1, d[2]) - 8 * 3600 * 1000 + (p[0] * 60 + p[1]) * 60000);
+}
+function dkEnv(extra) { const env = fresh(extra); setRemind(env, DK_SET); env.linkDocket(); return env; }
+// Pace Days rows as the ledger writes them: [date, min, target, sessions, met, owed, paid, opened, snapped, pile, kept, quiz, streak, marks]
+const dkDay = (date, min, met, kept) => [date, min, '', met, met, 0, 0, 0, 0, 0, kept ? 'yes' : '', '', 1, ''];
+function dkPace(env, rows) { env.seed('Pace Days', [['Date', 'Min due', 'Target due', 'Sessions', 'Met', 'Owed', 'Paid to pile', 'Opened', 'Snapped', 'Pile after', 'Kept', 'Quiz', 'Streak after', 'Marks']].concat(rows)); }
+const dkLog = env => env.rows('Docket Log').slice(1).map(r => [String(r[0]), r[1], r[3], Number(r[4])]);
+const dkTickCalls = env => env.state.docket.calls.filter(c => c.body && c.body.day);
+// Changes what the Docket stand-in answers, so a test can play a Docket that does not keep a tick.
+function dkReplyMap(env, fn) {
+  const orig = env.ctx.UrlFetchApp.fetch;
+  env.ctx.UrlFetchApp.fetch = (url, o) => {
+    const r = orig(url, o);
+    if (url !== DKT.url || r.getResponseCode() !== 200) return r;
+    const j = JSON.parse(r.getContentText()); fn(j);
+    return { getResponseCode: () => 200, getContentText: () => JSON.stringify(j) };
+  };
+  return () => { env.ctx.UrlFetchApp.fetch = orig; };
+}
+
+test('docket: link', () => {
+  const env = fresh(), props = env.state.props;
+  ['', 'nonsense', DKT.url, DKT.url + '#', '#' + DKT.key, DKT.url + '#short', 'http://script.google.com/macros/s/TESTONLY0000/exec#' + DKT.key,
+    'https://example.org/macros/s/TESTONLY0000/exec#' + DKT.key, DKT.url + '#' + 'a'.repeat(129), DKT.url + '#bad key!!!!!!!!!!!!!'].forEach(bad => {
+    const r = env.ctx.saveDocketLink(bad);
+    assert.strictEqual(r.ok, false, bad);
+    assert.ok(!JSON.stringify(r).includes('TESTONLY0000') && !JSON.stringify(r).includes(DKT.key));
+  });
+  assert.ok(!props.DOCKET_URL && !props.DOCKET_KEY);
+  assert.strictEqual(env.ctx.docketLinked_(), false);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(env.ctx.testDocketLink())).ok, false);
+  const saved = env.ctx.saveDocketLink('  ' + DKT.url + '#' + DKT.key + ' ');
+  assert.strictEqual(saved.ok, true);
+  assert.ok(!JSON.stringify(saved).includes('TESTONLY0000') && !JSON.stringify(saved).includes(DKT.key));
+  assert.strictEqual(props.DOCKET_URL, DKT.url); assert.strictEqual(props.DOCKET_KEY, DKT.key);
+  assert.strictEqual(env.ctx.docketLinked_(), true);
+  assert.strictEqual(linkStatus(env), 'linked');
+  env.linkDocket();
+  // the test reports where each item was found, and nothing that names an item or a code
+  setRemind(env, DK_SET);
+  const t = env.ctx.testDocketLink();
+  assert.strictEqual(t.ok, true);
+  assert.match(t.message, /Morning item: found in core/); assert.match(t.message, /Item before it: found/); assert.match(t.message, /Later item: found in any time/);
+  assert.match(t.message, /version 1\.0\.0/);
+  assert.ok(!/Item [A-D]|\bc[0-9]\b|\ba[0-9]\b/.test(t.message), t.message);
+  assert.ok(!t.message.includes(DKT.key) && !t.message.includes('TESTONLY0000'));
+  setRemind(env, { 'Docket morning study item': 'Item Z', 'Docket later study item': 'item c' });
+  const t2 = env.ctx.testDocketLink();
+  assert.match(t2.message, /Morning item: not found/); assert.match(t2.message, /Later item: found in core/);
+  env.state.docket.fail = 'throw';
+  const t3 = env.ctx.testDocketLink();
+  assert.strictEqual(t3.ok, false); assert.ok(!t3.message.includes('TESTONLY0000') && linkStatus(env) !== 'linked');
+  env.state.docket.fail = null;
+  // nothing leaves through any action, any tab, or the dry run
+  const ticking = dkEnv(); setRemind(ticking, DK_SET);
+  dkPace(ticking, [dkDay('2026-11-25', 2, 2, true)]); dkAt(ticking, '07:00'); ticking.ctx.remindTick(); ticking.ctx.remindTick();
+  assert.ok(ticking.rows('Docket Log').length > 1);
+  ['ping', 'pull', 'push', 'pushkey', 'subscribe', 'pushtest', 'pace', 'board'].forEach(action => {
+    const text = JSON.stringify(ticking.post({ action }));
+    assert.ok(!text.includes('TESTONLY0000') && !text.includes(DKT.key), action);
+  });
+  const prev = JSON.stringify(ticking.ctx.remindPreview_());
+  assert.ok(!prev.includes('TESTONLY0000') && !prev.includes(DKT.key));
+  const cells = JSON.stringify(Object.keys(ticking.state.sheets).map(n => ticking.state.sheets[n].rows));
+  assert.ok(!cells.includes('TESTONLY0000') && !cells.includes(DKT.key));
+  assert.ok(!/Item [A-D]/.test(JSON.stringify(ticking.state.sheets['Docket Log'].rows)), 'the log names no item');
+  const pv = JSON.parse(JSON.stringify(env.ctx.docketPreview_('2026-11-25')));
+  assert.deepStrictEqual(Object.keys(pv).sort(), ['codes', 'linked', 'seenAt']);
+  // remove
+  const c = env.ctx.clearDocketLink();
+  assert.strictEqual(c.ok, true);
+  ['DOCKET_URL', 'DOCKET_KEY', 'DOCKET_CODES', 'DOCKET_SEEN', 'DOCKET_STATE'].forEach(k => assert.ok(!(k in env.state.props), k));
+  assert.strictEqual(linkStatus(env), 'not linked');
+  assert.strictEqual(env.ctx.clearDocketLink().ok, true);
+});
+
+test('docket: requests', () => {
+  const env = dkEnv(), d = env.state.docket;
+  dkAt(env, '07:00'); env.ctx.remindTick();
+  assert.strictEqual(d.calls.length, 1);
+  assert.deepStrictEqual(d.calls[0].body, { key: DKT.key, action: 'sync' }, 'a read carries the key and the action only');
+  assert.deepStrictEqual(Object.keys(d.calls[0].body).sort(), ['action', 'key']);
+  assert.strictEqual(d.calls[0].lockHeld, false);
+  assert.strictEqual(d.calls[0].options.method, 'post');
+  assert.strictEqual(linkStatus(env), 'linked');
+  // a tick request: exactly the key, the action and a day with the date, the codes and an empty stamp
+  dkPace(env, [dkDay('2026-11-25', 2, 2, true)]);
+  dkAt(env, '07:05'); env.ctx.remindTick();
+  assert.strictEqual(d.calls.length, 2);
+  const b = d.calls[1].body;
+  assert.deepStrictEqual(Object.keys(b).sort(), ['action', 'day', 'key']);
+  assert.deepStrictEqual(Object.keys(b.day).sort(), ['date', 'stamp', 'ticks']);
+  assert.strictEqual(b.day.date, '2026-11-25'); assert.strictEqual(b.day.stamp, ''); assert.deepStrictEqual(b.day.ticks.slice().sort(), ['a0', 'c2']);
+  assert.strictEqual(b.action, 'sync'); assert.strictEqual(b.key, DKT.key);
+  assert.ok(d.calls.every(c => c.lockHeld === false), 'no request is made while the lock is held');
+  // at most one request per run, however much is due
+  const e2 = dkEnv(); dkPace(e2, [dkDay('2026-11-23', 2, 2, true), dkDay('2026-11-24', 2, 2, true), dkDay('2026-11-25', 2, 2, true)]);
+  for (let i = 0; i < 8; i++) { const n = e2.state.docket.calls.length; dkAt(e2, '06:' + String(10 + i * 5).padStart(2, '0')); e2.ctx.remindTick(); assert.ok(e2.state.docket.calls.length - n <= 1, 'run ' + i); }
+  assert.deepStrictEqual(dkTickCalls(e2).map(c => c.body.day.date), ['2026-11-23', '2026-11-24', '2026-11-25'], 'one date per request, the oldest first');
+  // a failing or a slow Docket never changes when the first ask goes; three failures start a back-off of 30 minutes
+  ['throw', 500, 'slow'].forEach(mode => {
+    const e = dkEnv(), dk = e.state.docket; dk.fail = mode;
+    addDevice(e, receiver());
+    let sentAt = null, made = 0;
+    for (let m = 6 * 60 + 10; m <= 8 * 60 + 30; m += 5) {
+      const before = e.state.pushes.length;
+      dkAt(e, String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')); e.ctx.remindTick();
+      if (e.state.pushes.length > before && sentAt === null) sentAt = m;
+      if (m === 6 * 60 + 20) assert.strictEqual(dk.calls.length, 3, mode + ': three failed calls');
+      if (m === 6 * 60 + 45) assert.strictEqual(dk.calls.length, 3, mode + ': no call during the back-off');
+      if (m === 6 * 60 + 55) assert.strictEqual(dk.calls.length, 4, mode + ': a call when the back-off is over');
+    }
+    assert.strictEqual(sentAt, 8 * 60 + 25, mode + ': the first ask goes at its planned time');
+    if (mode !== 'slow') assert.notStrictEqual(linkStatus(e), 'linked');
+    assert.ok(!linkStatus(e).includes('TESTONLY0000'));
+  });
+  // the caps: 60 calls and 20 minutes of waiting a day, a new day starts again, a call in progress blocks another for 2 minutes
+  const cap = (state) => { const e = dkEnv(); e.state.props.DOCKET_STATE = JSON.stringify(Object.assign({ date: '2026-11-25', calls: 0, ms: 0, fails: 0, backoffUntil: 0, busyAt: 0 }, state)); dkAt(e, '07:00'); e.ctx.remindTick(); return e.state.docket.calls.length; };
+  assert.strictEqual(cap({ calls: 59 }), 1);
+  assert.strictEqual(cap({ calls: 60 }), 0);
+  assert.strictEqual(cap({ ms: 1199000 }), 1);
+  assert.strictEqual(cap({ ms: 1200000 }), 0);
+  assert.strictEqual(cap({ calls: 60, date: '2026-11-24' }), 1);
+  assert.strictEqual(cap({ busyAt: new Date('2026-11-24T23:00:00Z').getTime() - 60000 }), 0);
+  assert.strictEqual(cap({ busyAt: new Date('2026-11-24T23:00:00Z').getTime() - 180000 }), 1);
+  const e3 = dkEnv(); dkAt(e3, '07:00'); e3.ctx.remindTick();
+  const st = JSON.parse(e3.state.props.DOCKET_STATE);
+  assert.strictEqual(st.calls, 1); assert.strictEqual(st.busyAt, 0); assert.strictEqual(st.fails, 0);
+});
+
+test('docket: ticks', () => {
+  // the owner's other ticks survive; both items go in one request when the minimum is met
+  let env = dkEnv(), d = env.state.docket;
+  d.days['2026-11-25'] = { ticks: 'c0,c1', stamp: '2026-11-25 05:00:00' };
+  dkPace(env, [dkDay('2026-11-25', 1, 1, true)]);
+  dkAt(env, '09:00'); env.ctx.remindTick(); dkAt(env, '09:05'); env.ctx.remindTick();
+  assert.strictEqual(dkTickCalls(env).length, 1);
+  assert.deepStrictEqual(d.days['2026-11-25'].ticks.split(',').sort(), ['a0', 'c0', 'c1', 'c2']);
+  assert.strictEqual(d.days['2026-11-25'].stamp, '2026-11-25 05:00:00', 'the owner\'s stamp is untouched');
+  assert.deepStrictEqual(dkLog(env), [['2026-11-25', 'morning', 'set', 1], ['2026-11-25', 'later', 'set', 1]]);
+  // a day that is kept without the minimum ticks the morning item only
+  env = dkEnv(); d = env.state.docket; dkPace(env, [dkDay('2026-11-25', 2, 1, true)]);
+  dkAt(env, '09:00'); env.ctx.remindTick(); dkAt(env, '09:05'); env.ctx.remindTick();
+  assert.deepStrictEqual(d.days['2026-11-25'].ticks.split(','), ['c2']);
+  assert.deepStrictEqual(dkLog(env), [['2026-11-25', 'morning', 'set', 1]]);
+  // an untick by the owner is not put back, and a tick that is set is never sent again
+  d.days['2026-11-25'] = { ticks: '', stamp: '2026-11-25 09:10:00' };
+  const n = dkTickCalls(env).length;
+  for (let m = 10; m < 60; m += 5) { dkAt(env, '09:' + String(m).padStart(2, '0')); env.ctx.remindTick(); }
+  assert.strictEqual(dkTickCalls(env).length, n); assert.strictEqual(d.days['2026-11-25'].ticks, '');
+  // an offline session for yesterday that reached the sheet today ticks yesterday's row; a day older than two days before today is left alone
+  env = dkEnv(); d = env.state.docket;
+  dkPace(env, [dkDay('2026-11-21', 2, 2, true), dkDay('2026-11-22', 2, 2, true), dkDay('2026-11-23', 2, 0, false), dkDay('2026-11-24', 2, 2, true), dkDay('2026-11-25', 2, 0, false)]);
+  for (let m = 0; m < 4; m++) { dkAt(env, '09:' + String(m * 5).padStart(2, '0')); env.ctx.remindTick(); }
+  assert.deepStrictEqual(dkTickCalls(env).map(c => c.body.day.date), ['2026-11-24']);
+  assert.deepStrictEqual(d.days['2026-11-24'].ticks.split(',').sort(), ['a0', 'c2']);
+  assert.ok(!d.days['2026-11-25'].ticks && !d.days['2026-11-22'] && !d.days['2026-11-21']);
+  assert.deepStrictEqual(dkLog(env).map(r => r[0] + r[1] + r[2]), ['2026-11-24morningset', '2026-11-24laterset']);
+  // the tick is checked in the reply: a Docket that does not keep today's tick leaves a failed row that is tried again
+  env = dkEnv(); d = env.state.docket; dkPace(env, [dkDay('2026-11-25', 1, 1, true)]);
+  dkAt(env, '09:00'); env.ctx.remindTick();
+  const undo = dkReplyMap(env, j => { if (j.data) j.data.day.ticks = []; });
+  dkAt(env, '09:05'); env.ctx.remindTick();
+  assert.deepStrictEqual(dkLog(env).map(r => r[2]), ['failed', 'failed']);
+  assert.ok(/did not keep/.test(env.rows('Docket Log')[1][6]));
+  undo(); dkAt(env, '09:10'); env.ctx.remindTick();
+  assert.deepStrictEqual(dkLog(env).map(r => [r[2], r[3]]), [['set', 2], ['set', 2]]);
+  // five tries at most
+  env = dkEnv(); dkPace(env, [dkDay('2026-11-25', 1, 1, true)]);
+  dkAt(env, '09:00'); env.ctx.remindTick();
+  dkReplyMap(env, j => { if (j.data) j.data.day.ticks = []; });
+  for (let m = 1; m < 11; m++) { dkAt(env, '09:' + String(m * 5).padStart(2, '0')); env.ctx.remindTick(); }
+  assert.ok(dkLog(env).every(r => r[3] <= 5), JSON.stringify(dkLog(env)));
+  // a name that Docket does not list is marked not found and not tried again until the setting changes
+  env = dkEnv(); d = env.state.docket; setRemind(env, { 'Docket morning study item': 'Item Z' }); dkPace(env, [dkDay('2026-11-25', 1, 1, true)]);
+  for (let m = 0; m < 6; m++) { dkAt(env, '09:' + String(m * 5).padStart(2, '0')); env.ctx.remindTick(); }
+  assert.deepStrictEqual(dkLog(env).map(r => [r[1], r[2]]), [['morning', 'not found'], ['later', 'set']]);
+  assert.deepStrictEqual(d.days['2026-11-25'].ticks.split(','), ['a0']);
+  const calls = d.calls.length;
+  for (let m = 6; m < 9; m++) { dkAt(env, '09:' + String(m * 5).padStart(2, '0')); env.ctx.remindTick(); }
+  assert.strictEqual(dkTickCalls(env).length, 1, 'no new tick request while the name is unchanged');
+  setRemind(env, { 'Docket morning study item': 'Item C' });
+  for (let m = 9; m < 13; m++) { dkAt(env, (m < 12 ? '09:' : '10:') + String(m * 5 % 60).padStart(2, '0')); env.ctx.remindTick(); }
+  assert.deepStrictEqual(dkLog(env).map(r => [r[1], r[2]]), [['morning', 'set'], ['later', 'set']]);
+  assert.ok(d.days['2026-11-25'].ticks.split(',').indexOf('c2') >= 0 && d.calls.length > calls);
+  // Docket ticks turned off: the rows are skipped and nothing is sent
+  env = dkEnv(); d = env.state.docket; setRemind(env, { 'Docket ticks': 'no' }); dkPace(env, [dkDay('2026-11-25', 1, 1, true)]);
+  for (let m = 0; m < 3; m++) { dkAt(env, '09:' + String(m * 5).padStart(2, '0')); env.ctx.remindTick(); }
+  assert.deepStrictEqual(dkLog(env).map(r => r[2]), ['skipped', 'skipped']); assert.strictEqual(dkTickCalls(env).length, 0);
+  // the first sighting of the item before the morning item today is kept, and no later reply moves it
+  env = dkEnv(); d = env.state.docket; dkAt(env, '07:02'); d.days['2026-11-25'] = { ticks: 'c1', stamp: '2026-11-25 07:01:00' };
+  env.ctx.remindTick();
+  assert.strictEqual(env.state.props.DOCKET_SEEN, '2026-11-25 07:02');
+  dkAt(env, '07:20'); env.ctx.remindTick();
+  assert.strictEqual(env.state.props.DOCKET_SEEN, '2026-11-25 07:02');
+  assert.strictEqual(env.ctx.docketSeenMinute_('2026-11-25'), 7 * 60 + 2); assert.strictEqual(env.ctx.docketSeenMinute_('2026-11-26'), null);
+});
+
+test('docket: not linked', () => {
+  const env = fresh(); setRemind(env, DK_SET);
+  addDevice(env, receiver());
+  dkPace(env, [dkDay('2026-11-25', 2, 2, true)]);
+  let sentAt = null;
+  for (let m = 6 * 60 + 10; m <= 8 * 60 + 30; m += 5) {
+    const before = env.state.pushes.length;
+    dkAt(env, String(Math.floor(m / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0')); env.ctx.remindTick();
+    if (env.state.pushes.length > before && sentAt === null) sentAt = m;
+  }
+  assert.strictEqual(sentAt, 8 * 60 + 25, 'the first ask goes at its planned time');
+  assert.strictEqual(env.rows('Docket Log').length, 1, 'the Docket log holds only its header');
+  assert.strictEqual(linkStatus(env), 'not linked');
+  assert.strictEqual(env.state.docket, null);
+  assert.ok(!('DOCKET_STATE' in env.state.props) && !('DOCKET_CODES' in env.state.props));
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(env.ctx.docketPreview_('2026-11-25'))), { linked: false, seenAt: '', codes: 'absent' });
+});
+
+
+test('remind: a time zone suffix on the ledger status does not make it unusable', async () => {
+  const env = remindWorld({ sheetTz: 'Other/Zone' });
+  const r = await replayDay(env, { at: { 612: e => learn(e, '1.1.90', RDAY, '10:12') } });
+  assert.ok(/ - time zones differ$/.test(env.state.sheets['Pace Now'].rows[1][1]), env.state.sheets['Pace Now'].rows[1][1]);
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.state, s.badge]), [[1, 'not kept', '2'], [2, 'kept', '1'], [3, 'kept', '1'], [4, 'kept', '1'], [5, 'kept', '1']]);
+  const done = remindWorld({ sheetTz: 'Other/Zone', packs: 0 });
+  [365, 505].forEach(m => { atMin(done, m); done.ctx.remindTick(); });
+  assert.ok(/^done - time zones differ$/.test(done.state.sheets['Pace Now'].rows[1][1]));
+  assert.deepStrictEqual([logOf(done)[0].status, logOf(done)[0].reason, done.state.pushes.length], ['cancelled', 'no packs left', 0]);
+});
+
+test('remind: the last call and every plan time stay clear of the timer interval before the window end', () => {
+  const put = o => { const m = Object.assign({}, RSET, o); return Object.keys(m).map(k => [k, m[k]]); };
+  const bad = o => { const r = plain(PC.remindParse_(put(o))); return r.problems.concat(r.slotProblems); };
+  assert.deepStrictEqual(bad({ 'Last call minutes before end': 4 }), ['Last call minutes before end']);
+  assert.deepStrictEqual(bad({ 'Last call minutes before end': 5 }), []);
+  const note = plain(PC.REMIND_SET_).find(r => r[0] === 'lastMin')[3];
+  assert.ok(/timer/.test(note) && !/\d{1,2}:\d{2}/.test(note));
+  const pr = (slot, time) => ({ date: RDAY, slot, time });
+  const near = plain(PC.remindDayPlan_(CFG0(), [pr('1', '07:00'), pr('2', '21:31')], RDAY));
+  assert.deepStrictEqual([near.source, near.problem], ['settings', 'plan rejected: a time is too close to the window end']);
+  assert.strictEqual(plain(PC.remindDayPlan_(CFG0(), [pr('1', '07:00'), pr('2', '21:30')], RDAY)).source, 'plan');
+});
+
+test('remind: a calendar hold that runs past the window end is held once and closed by the window', async () => {
+  const env = remindWorld();
+  env.state.events = [{ start: dateOf(1080), end: dateOf(1440 + 60) }];
+  const r = await replayDay(env, {});
+  assert.deepStrictEqual(r.sends.map(s => [s.slot, s.at]), [[1, '08:25'], [2, '11:55'], [3, '15:05'], [5, '21:10']]);
+  assert.deepStrictEqual([r.log[3].status, r.log[3].due, r.log[3].reason, r.log[3].tries], ['missed', '21:35', 'window closed', 0]);
+  assert.strictEqual(env.state.calReads, 4, 'one read for each of the four middle slots that came due, none while a row is held');
+  assert.strictEqual(env.state.sheets['Reminder Log'].rows[4][13], 'window closed');
+  const held = remindWorld();
+  held.state.events = [{ start: dateOf(1080), end: dateOf(1440 + 60) }];
+  [365, 505, 715, 905, 1125].forEach(m => { atMin(held, m); held.ctx.remindTick(); });
+  assert.deepStrictEqual([logOf(held)[3].status, logOf(held)[3].due], ['held', '21:35']);
+  held.resetCalls(); atMin(held, 1130); held.ctx.remindTick();
+  assert.strictEqual(held.state.calls.writes, 0);
+});
+
+test('docket: a tick made with old codes is read first and lands on the item with the right name', async () => {
+  const env = remindWorld({ docket: true });
+  const reorder = e => { e.state.docket.core = [{ t: 'Item C', place: '' }, { t: 'Item A', place: '' }, { t: 'Item B', place: '' }]; e.state.docket.anytime = ['Item X', 'Item D']; };
+  await replayDay(env, { at: { 590: reorder, 600: e => learn(e, '1.1.90', RDAY, '10:00') } });
+  const ticks = env.state.docket.days[RDAY].ticks.split(',');
+  assert.deepStrictEqual(ticks.slice().sort(), ['c0'], 'the morning item is now the first item of Core; nothing else is ticked');
+  const log = env.rows('Docket Log').slice(1).filter(x => x[0] === RDAY);
+  assert.deepStrictEqual(log.map(x => [x[1], x[2], x[3]]), [['morning', 'c0', 'set']]);
+});
+
+test('docket: no reads once today\'s codes show nothing before the morning item', async () => {
+  const env = remindWorld({ docket: { core: [{ t: 'Item A', place: '' }, { t: 'Item B', place: '' }], anytime: ['Item C', 'Item D'] } });
+  const r = await replayDay(env, {});
+  const reads = env.state.docket.calls.filter(c => !c.body.day && c.at < dateOf(505).getTime());
+  assert.ok(reads.length >= 1 && reads.length <= 1, 'reads: ' + reads.map(c => JSON.stringify(c.body) + new Date(c.at + 8 * 3600000).toISOString()).join(' '));
+  assert.strictEqual(r.sends[0].at, '08:25');
+  const first = remindWorld({ docket: { core: [{ t: 'Item C', place: '' }, { t: 'Item B', place: '' }] } });
+  await replayDay(first, {});
+  assert.ok(first.state.docket.calls.filter(c => !c.body.day && c.at < dateOf(505).getTime()).length <= 1, 'the morning item first in Core: no item before it');
 });
 
 runAll();

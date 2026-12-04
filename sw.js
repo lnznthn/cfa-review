@@ -2,7 +2,7 @@
 // The page is network-first (3-second budget, then the cached copy), so any launch with signal runs the newest version.
 // Fonts, icons and the manifest are cache-first. Requests to the sheet are never cached here.
 // Other apps can share this origin, so cleanup only ever deletes this app's own older caches.
-const CACHE = 'cfa-review-v1.8.0'; // must stay 'cfa-review-v' + the app's VERSION (index.html asks for it before turning notifications on)
+const CACHE = 'cfa-review-v1.9.0'; // must stay 'cfa-review-v' + the app's VERSION (index.html asks for it before turning notifications on)
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icons/mark-180.png', './icons/mark-192.png', './icons/mark-512.png',
   './fonts/geist-sans-latin-400-normal.woff2', './fonts/geist-sans-latin-500-normal.woff2', './fonts/geist-sans-latin-600-normal.woff2'];
 
@@ -54,8 +54,21 @@ self.addEventListener('push', e => {
   const title = text_(d.title, 100, 'CFA Review');
   const opts = { body: text_(d.body, 300, 'Open the app.'), icon: 'icons/mark-192.png', data: { url: text_(d.url, 500, '') } };
   const tag = text_(d.tag, 64, '');
-  if (tag) opts.tag = tag;
-  e.waitUntil(self['regist' + 'ration'].showNotification(title, opts));
+  if (tag) { opts.tag = tag; opts.renotify = true; }
+  // Reminders carry what the click needs to open the right screen
+  if (tag) opts.data = { url: opts.data.url, day: d.day, slot: d.slot };
+  const show = self['regist' + 'ration'].showNotification(title, opts);
+  // The icon number rides along with a reminder; anything that is not a whole number from 0 to 999 is ignored, and a failure here never blocks the notification
+  let badge = Promise.resolve();
+  const n = d.badge;
+  const nav = self.navigator;
+  if (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= 999 && nav && typeof nav.setAppBadge === 'function') {
+    try {
+      const r = n > 0 ? nav.setAppBadge(n) : (typeof nav.clearAppBadge === 'function' ? nav.clearAppBadge() : nav.setAppBadge(0));
+      badge = Promise.resolve(r).catch(() => {});
+    } catch (err) {}
+  }
+  e.waitUntil(Promise.all([show, badge]));
 });
 
 // Only a same-origin address inside this app's scope is opened; anything else goes to the app's start page.
@@ -73,7 +86,12 @@ self.addEventListener('notificationclick', e => {
   e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
     const scope = self['regist' + 'ration'].scope;
     const mine = list.filter(c => c.url && c.url.startsWith(scope));
-    if (mine.length && mine[0].focus) return mine[0].focus();
+    if (mine.length) {
+      let open = '';
+      try { const o = new URL(url).searchParams.get('open'); if (o === 'start' || o === 'reviews') open = o; } catch (err) {}
+      mine[0].postMessage({ t: 'open', open });
+      return mine[0].focus ? mine[0].focus() : undefined;
+    }
     return clients.openWindow(url);
   }));
 });
