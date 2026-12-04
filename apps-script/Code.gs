@@ -40,9 +40,16 @@
  *   ledger run a push does (the only write, and it makes no new tab); without it nothing is written. Each part is read on its own, so a part that fails comes back null with a short
  *   text in notes and never fails the call. Outcome statements, Pace Days rows, weights and cure days are never sent.
  *
+ * Reminders (version 1.4.0)
+ *   A timer (remindTick, every five minutes, started from the menu) sends the study reminders. The owner sets the sending window, the times and the wording in the Reminder Settings and
+ *   Reminder Wording tabs; an optional Reminder Plan tab lets a planning run set a day's times and wording. The decision for each run is a pure function (remindDecide_); the Reminder Log
+ *   holds one row per reminder and the day's outcome. A reminder is held while a timed event of the default calendar is under way (read only, titles never read), and nothing is sent once the
+ *   minimum is met. Optionally the script talks to Docket's web app (address and key kept in the script properties only): it can start the first ask once the item before the morning
+ *   study item is ticked there, and tick the study items there when sessions are logged. Docket's own script is not changed. The Docket call never runs under the lock.
+ *
  * No names, links or content live in this file. The key lives in the script properties.
  */
-var VERSION_ = '1.3.0';
+var VERSION_ = '1.4.0';
 var MAX_BODY_ = 400000;
 var T_ = { state: 'Lesson State', packs: 'Lesson Packs', prog: 'Lesson Progress', log: 'Lesson Log', quiz: 'Lesson Quizzes', cheat: 'Lesson Cheat Sheet', dev: 'Notification Devices' };
 var PACK_HEAD_ = ['ID', 'Seq', 'Use', 'Text (teach card or question)', 'A', 'B', 'C', 'Answer', 'Why', 'Source', 'Why A', 'Why B', 'Why C'];
@@ -127,6 +134,7 @@ function setup() {
   ensureHead_(T_.quiz, QUIZ_HEAD_);
   devSheet_();
   ensurePaceTabs_();
+  ensureRemindTabs_();
   var st = sheet_(T_.state);
   if (!s_(st.getRange(STATE_ROW_.updated, 1).getValue())) st.getRange(STATE_ROW_.updated, 1, 1, 3).setValues([['State updated', '', 'Time of the last write to B2:B8. The newer write wins when the app syncs']]);
   if (!s_(st.getRange(STATE_ROW_.lastSync, 1).getValue())) st.getRange(STATE_ROW_.lastSync, 1, 1, 3).setValues([['App last sync', '', 'Written by the CFA Review sheet script each time a device syncs']]);
@@ -146,6 +154,10 @@ function onOpen() {
     .addItem('Show connection code', 'showCode')
     .addItem('Replace connection key', 'rotateFromMenu')
     .addItem('Update pace', 'paceFromMenu')
+    .addItem('Reminders: start timer', 'remindStartFromMenu')
+    .addItem('Reminders: stop timer', 'remindStopFromMenu')
+    .addItem('Reminders: what would go out now', 'remindPreviewFromMenu')
+    .addItem('Reminders: link Docket', 'docketLinkFromMenu')
     .addToUi();
 }
 function setupFromMenu() { setup(); dialog_('Ready', '<p>The tabs have what the app needs. Next: Deploy &gt; New deployment &gt; Web app, then CFA Review &gt; Show connection code.</p>'); }
@@ -603,7 +615,14 @@ function keys_() {
   return { priv: d, pub: p };
 }
 /** The Authorization header value (RFC 8292): a JWT for the endpoint's origin, valid for 12 hours. */
+var VAPID_MEMO_ = null;
 function vapid_(host) {
+  if (VAPID_MEMO_ && VAPID_MEMO_[host]) return VAPID_MEMO_[host];
+  var v = vapidMake_(host);
+  if (VAPID_MEMO_) VAPID_MEMO_[host] = v;
+  return v;
+}
+function vapidMake_(host) {
   var sub = PropertiesService.getScriptProperties().getProperty('PUSH_SUB');
   if (!sub) throw new Error('Turn on notifications on a device first');
   var k = keys_(), exp = Math.floor(Date.now() / 1000) + 12 * 3600;
@@ -1337,4 +1356,908 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+/* ---------- reminders: settings and plan ---------- */
+
+var REMIND_T_ = { set: 'Reminder Settings', word: 'Reminder Wording', plan: 'Reminder Plan', log: 'Reminder Log', dock: 'Docket Log' };
+var REMIND_EVERY_ = 5;
+var DOCKET_MAX_CALLS_ = 60;
+var DOCKET_MAX_MS_ = 1200000;
+var DOCKET_CODES_MS_ = 900000;
+var REMIND_PLAN_HEAD_ = ['Date', 'Slot', 'Time', 'Not kept title', 'Not kept body', 'Kept title', 'Kept body', 'Written by', 'Written at'];
+var REMIND_WORD_HEAD_ = ['Slot', 'State', 'Title', 'Body', 'Note'];
+var REMIND_LOG_HEAD_ = ['Date', 'Slot', 'Role', 'Planned', 'Due', 'Status', 'State', 'Tries', 'Sent at', 'Badge', 'Devices', 'Title', 'Body', 'Reason', 'Source', 'Updated'];
+var REMIND_DOCK_HEAD_ = ['Date', 'Item', 'Code', 'Status', 'Tries', 'Updated', 'Note'];
+/** Key, label, kind and note of each setting the owner fills. The notes describe the setting and give no example values. */
+var REMIND_SET_ = [
+  ['on', 'Reminders on', 'yes/no', 'Yes lets the timer send reminders. Blank or no sends nothing.'],
+  ['start', 'Window start', 'time', 'Time of day (HH:MM, sheet time) before which nothing is sent.'],
+  ['end', 'Window end', 'time', 'Time of day (HH:MM) after which nothing is sent. Later than Window start, on the same day.'],
+  ['first', 'First ask time', 'time', 'Planned time of the first reminder. A Docket tick can bring it earlier, never before Window start.'],
+  ['middle', 'Middle times', 'time list', 'Times of the reminders between the first ask and the last call, earliest first, separated by commas. Blank means none.'],
+  ['lastMin', 'Last call minutes before end', 'whole number', 'Whole number of minutes before Window end at which the last reminder goes out, not less than the minutes between timer runs. The last call is never held for a calendar event.'],
+  ['gap', 'Minimum gap minutes', 'whole number', 'A reminder that comes due when the next one is planned within this many minutes is folded into the next one. Blank means 0.'],
+  ['hold', 'Calendar hold', 'yes/no', 'Yes holds a reminder while a timed event of the default calendar is under way, until it ends. Blank means yes.'],
+  ['title', 'Notification title', 'text', 'Title used when the wording leaves the title blank. Blank means CFA Review.'],
+  ['dFirst', 'Docket starts first ask', 'yes/no', 'Yes sends the first ask once the Core item just before the morning study item is ticked in Docket. Blank means yes.'],
+  ['dMorning', 'Docket morning study item', 'text', 'The morning study item, named as in Docket\'s Core setting or its Any time today list. A kept day ticks it.'],
+  ['dLater', 'Docket later study item', 'text', 'The later study item, named as in Docket\'s Core setting or its Any time today list. A day with the minimum met ticks it. Blank means none.'],
+  ['dTicks', 'Docket ticks', 'yes/no', 'Yes sets the study ticks in Docket when sessions are logged. Blank means yes.']
+];
+var REMIND_SCRIPT_ROWS_ = [['Status', 'Written by the script.'], ['Docket link', 'Written by the script: linked, not linked, or the last problem.']];
+var REMIND_WORD_NOTE_ = 'Slot 1 is the first ask. Last is the last call. Any is used by a slot that has no row of its own.';
+/** The only wording kept in code: neutral fallbacks used when neither the plan nor the Reminder Wording tab has text. */
+var REMIND_FALLBACK_ = {
+  title: 'CFA Review',
+  notKept: 'No session logged today.\nOwed today: {owed} of {min}.\nStreak: {streak} days.',
+  kept: 'Today is kept.\nStill owed: {owed} of {min}.\nPile: {pile}.',
+  plain: 'No session logged today.'
+};
+var RLOG_ = { date: 0, slot: 1, role: 2, planned: 3, due: 4, status: 5, state: 6, tries: 7, sent: 8, badge: 9, dev: 10, title: 11, body: 12, reason: 13, source: 14, upd: 15 };
+
+/** H:MM or HH:MM, 00:00 to 23:59, as minutes since midnight; null when it is not a time. */
+function remindMin_(v) {
+  var m = /^(\d{1,2}):(\d{2})$/.exec(s_(v));
+  if (!m) return null;
+  var h = Number(m[1]), n = Number(m[2]);
+  return h > 23 || n > 59 ? null : h * 60 + n;
+}
+function remindClock_(min) { return ('0' + Math.floor(min / 60)).slice(-2) + ':' + ('0' + (min % 60)).slice(-2); }
+function remindYn_(v, dflt) {
+  var t = s_(v).toLowerCase();
+  return t === 'yes' || t === 'y' ? true : (t === 'no' || t === 'n' ? false : dflt);
+}
+function remindLabel_(key) { var l = ''; REMIND_SET_.forEach(function (r) { if (r[0] === key) l = r[1]; }); return l; }
+function remindPush_(list, label) { if (list.indexOf(label) < 0) list.push(label); }
+
+/**
+ * The Value column of Reminder Settings, read by label (pure). Times are HH:MM text (the wrapper turns date cells into text first).
+ * problems: labels of settings that cannot be used whatever the plan says; slotProblems: labels that matter only when no valid plan row set covers the day.
+ */
+function remindParse_(vals) {
+  var by = {}, cfg = { problems: [], slotProblems: [], lastCall: null };
+  (vals || []).forEach(function (r) { var l = s_(r[0]).toLowerCase(); if (l && !(l in by)) by[l] = r[1]; });
+  function raw(key) { return by[remindLabel_(key).toLowerCase()]; }
+  function time(key, list) {
+    var m = remindMin_(raw(key));
+    if (m === null) remindPush_(list, remindLabel_(key));
+    return m;
+  }
+  cfg.on = paceYes_(raw('on'));
+  cfg.start = time('start', cfg.problems);
+  cfg.end = time('end', cfg.problems);
+  if (cfg.start !== null && cfg.end !== null && cfg.start >= cfg.end) remindPush_(cfg.problems, remindLabel_('end'));
+  var g = s_(raw('gap'));
+  cfg.gap = g === '' ? 0 : (/^\d+$/.test(g) ? Number(g) : null);
+  if (cfg.gap === null) { remindPush_(cfg.problems, remindLabel_('gap')); cfg.gap = 0; }
+  cfg.hold = remindYn_(raw('hold'), true);
+  cfg.dFirst = remindYn_(raw('dFirst'), true);
+  cfg.dTicks = remindYn_(raw('dTicks'), true);
+  cfg.title = s_(raw('title'));
+  cfg.dMorning = s_(raw('dMorning'));
+  cfg.dLater = s_(raw('dLater'));
+  cfg.first = time('first', cfg.slotProblems);
+  var lm = s_(raw('lastMin'));
+  cfg.lastMin = /^\d+$/.test(lm) && Number(lm) >= REMIND_EVERY_ ? Number(lm) : null;
+  if (cfg.lastMin === null) remindPush_(cfg.slotProblems, remindLabel_('lastMin'));
+  cfg.middle = [];
+  var mt = s_(raw('middle'));
+  if (mt !== '') mt.split(',').forEach(function (x) {
+    var m = remindMin_(x);
+    if (m === null) remindPush_(cfg.slotProblems, remindLabel_('middle')); else cfg.middle.push(m);
+  });
+  if (!cfg.problems.length && cfg.first !== null && cfg.lastMin !== null) {
+    var last = cfg.end - cfg.lastMin, i;
+    if (last <= cfg.start) remindPush_(cfg.slotProblems, remindLabel_('lastMin'));
+    else {
+      cfg.lastCall = last;
+      if (cfg.first < cfg.start || cfg.first >= last) remindPush_(cfg.slotProblems, remindLabel_('first'));
+      for (i = 0; i < cfg.middle.length; i++) {
+        if (cfg.middle[i] <= (i ? cfg.middle[i - 1] : cfg.first) || cfg.middle[i] >= last) remindPush_(cfg.slotProblems, remindLabel_('middle'));
+      }
+      if (cfg.middle.length + 2 > 8) remindPush_(cfg.slotProblems, remindLabel_('middle'));
+    }
+  }
+  return cfg;
+}
+/** The labels to show as "needs settings", given whether a valid plan row set covers the day. */
+function remindIssues_(cfg, planOk) { return cfg.problems.concat(planOk ? [] : cfg.slotProblems); }
+
+function remindPlanWhy_(cfg, mine) {
+  var n = mine.length, seen = {}, list = [], i;
+  if (cfg.start === null || cfg.end === null) return 'window not set';
+  if (n < 2 || n > 8) return 'needs 2 to 8 slots';
+  for (i = 0; i < n; i++) {
+    var t = s_(mine[i].slot);
+    if (!/^\d+$/.test(t)) return 'slot is not a whole number';
+    if (seen[t]) return 'duplicate slot';
+    seen[t] = true;
+    list.push({ slot: Number(t), min: remindMin_(mine[i].time) });
+  }
+  list.sort(function (a, b) { return a.slot - b.slot; });
+  for (i = 0; i < n; i++) if (list[i].slot !== i + 1) return 'slots are not 1 to n';
+  for (i = 0; i < n; i++) if (list[i].min === null) return 'a time is not HH:MM';
+  for (i = 1; i < n; i++) if (list[i].min <= list[i - 1].min) return 'times are not in order';
+  for (i = 0; i < n; i++) if (list[i].min < cfg.start || list[i].min > cfg.end) return 'a time is outside the window';
+  for (i = 0; i < n; i++) if (list[i].min > cfg.end - REMIND_EVERY_) return 'a time is too close to the window end';
+  return '';
+}
+/** The day's slots (pure): the plan rows of that date when they form a valid set, else the settings plan. */
+function remindDayPlan_(cfg, planRows, today) {
+  var mine = (planRows || []).filter(function (r) { return day_(r.date) === today; }), res = { slots: [], source: 'settings', problem: '' };
+  function fromSettings() {
+    if (cfg.problems.length || cfg.slotProblems.length || cfg.first === null || cfg.lastCall === null) return [];
+    var times = [cfg.first].concat(cfg.middle, [cfg.lastCall]);
+    return times.map(function (m, i) { return { slot: i + 1, role: i === 0 ? 'first' : (i === times.length - 1 ? 'last' : 'middle'), planned: m }; });
+  }
+  if (!mine.length) { res.slots = fromSettings(); return res; }
+  var why = remindPlanWhy_(cfg, mine);
+  if (why) { res.slots = fromSettings(); res.problem = 'plan rejected: ' + why; return res; }
+  var sorted = mine.map(function (r) { return { slot: Number(s_(r.slot)), planned: remindMin_(r.time) }; }).sort(function (a, b) { return a.slot - b.slot; });
+  res.source = 'plan';
+  res.slots = sorted.map(function (x, i) { return { slot: x.slot, role: i === 0 ? 'first' : (i === sorted.length - 1 ? 'last' : 'middle'), planned: x.planned }; });
+  return res;
+}
+
+/* ---- wording ---- */
+
+function remindNum_(v) { return v === null || v === undefined || v === '' || isNaN(Number(v)) ? '' : String(v); }
+function remindRound_(v) { return remindNum_(v) === '' ? '' : String(Math.round(Number(v))); }
+function remindGap_(v) {
+  if (remindNum_(v) === '') return '';
+  var r = Math.round(Number(v));
+  return r >= 1 ? r + ' behind' : (r <= -1 ? (-r) + ' ahead' : 'on the line');
+}
+/** The placeholder values (pure). pn is the Pace Now block, x holds sessions, nextPack, reviews, left, end, slot, slots and today. */
+function remindVars_(pn, x) {
+  pn = pn || {}; x = x || {};
+  var tOn = pn.targetOn === true && remindNum_(pn.targetToday) !== '', sess = Number(x.sessions) || 0, today = s_(x.today) || s_(pn.today);
+  var next = '', nextN = 0;
+  (Array.isArray(pn.pile) ? pn.pile : []).forEach(function (p) {
+    var due = s_(p && p[1]);
+    if (!due) return;
+    if (!next || due < next) { next = due; nextN = 0; }
+    if (due === next) nextN += Number(p[2]) || 0;
+  });
+  var eOn = pn.behindEarlier !== null && pn.behindEarlier !== undefined;
+  return {
+    owed: remindNum_(pn.owedToday), min: remindNum_(pn.minToday), target: tOn ? remindNum_(pn.targetToday) : '',
+    targetLeft: tOn ? String(Math.max(0, Number(pn.targetToday) - sess)) : '', sessions: String(sess),
+    streak: remindNum_(pn.streak), longest: remindNum_(pn.longestStreak), keptMonth: remindNum_(pn.keptThisMonth), pile: remindNum_(pn.pileTotal),
+    pileNext: next, pileNextDays: next && today ? String(ymdDiff_(next, today)) : '', pileNextN: next ? String(nextN) : '',
+    behindLater: remindRound_(pn.behindLater), behindEarlier: eOn ? remindRound_(pn.behindEarlier) : '',
+    gapLater: remindGap_(pn.behindLater), gapEarlier: eOn ? remindGap_(pn.behindEarlier) : '',
+    laterDays: remindNum_(pn.laterDaysLeft), earlierDays: remindNum_(pn.earlierDaysLeft),
+    minRate: remindNum_(pn.minRate), targetRate: tOn ? remindNum_(pn.targetRate) : '',
+    nextPack: s_(x.nextPack), reviews: remindNum_(x.reviews), left: remindNum_(x.left), end: s_(x.end), slot: remindNum_(x.slot), slots: remindNum_(x.slots)
+  };
+}
+/** Fills {name} placeholders (pure). A line with a placeholder that renders blank is dropped. */
+function remindText_(template, vars, cap) {
+  var out = [];
+  String(template === null || template === undefined ? '' : template).split(/\r\n|\r|\n/).forEach(function (line) {
+    var blank = false, had = false;
+    var t = line.replace(/\{([A-Za-z0-9_]+)\}/g, function (m, name) {
+      had = true;
+      var v = vars && Object.prototype.hasOwnProperty.call(vars, name) ? vars[name] : '';
+      v = v === null || v === undefined ? '' : String(v);
+      if (v === '') blank = true;
+      return v;
+    });
+    if (!(had && blank)) out.push(t);
+  });
+  var text = out.join('\n').replace(/^\s+|\s+$/g, '');
+  return cap ? text.slice(0, cap) : text;
+}
+function remindWordRow_(wording, key, state) {
+  for (var i = 0; i < (wording || []).length; i++) {
+    if (s_(wording[i].slot).toLowerCase() === key && s_(wording[i].state).toLowerCase() === state) return wording[i];
+  }
+  return null;
+}
+/**
+ * The title and body templates for a slot (pure). state is kept, not kept or plain. Order, for title and body each:
+ * the plan row of the day (planRow: notKeptTitle, notKeptBody, keptTitle, keptBody), the wording row of the slot (Last for the last call), the Any row, the code fallback.
+ */
+function remindPick_(slot, n, state, planRow, wording, cfg) {
+  var out = { title: '', body: '' }, kept = state === 'kept';
+  if (state !== 'plain') {
+    var pr = planRow || {}, want = remindWordRow_(wording, slot === n ? 'last' : String(slot), kept ? 'kept' : 'not kept'), any = remindWordRow_(wording, 'any', kept ? 'kept' : 'not kept');
+    var src = {
+      title: [kept ? pr.keptTitle : pr.notKeptTitle, want && want.title, any && any.title],
+      body: [kept ? pr.keptBody : pr.notKeptBody, want && want.body, any && any.body]
+    };
+    ['title', 'body'].forEach(function (f) {
+      for (var i = 0; i < src[f].length; i++) if (s_(src[f][i]) !== '') { out[f] = s_(src[f][i]); break; }
+    });
+  }
+  if (out.title === '') out.title = s_(cfg && cfg.title) || REMIND_FALLBACK_.title;
+  if (out.body === '') out.body = state === 'plain' ? REMIND_FALLBACK_.plain : (kept ? REMIND_FALLBACK_.kept : REMIND_FALLBACK_.notKept);
+  return out;
+}
+
+/* ---- tabs ---- */
+
+function remindSetRead_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), tzs = ss.getSpreadsheetTimeZone(), sh = sheet_(REMIND_T_.set);
+  var v = sh.getRange(1, 1, Math.max(1, Math.min(40, sh.getMaxRows())), 3).getValues(), rowOf = {}, vals = [];
+  v.forEach(function (r, i) {
+    var l = s_(r[0]).toLowerCase(), x = r[1];
+    if (l && !(l in rowOf)) rowOf[l] = i + 1;
+    vals.push([r[0], isDate_(x) ? Utilities.formatDate(x, tzs, 'HH:mm') : x]);
+  });
+  function cell(l) { return rowOf[l] ? s_(v[rowOf[l] - 1][1]) : ''; }
+  return { cfg: remindParse_(vals), rowOf: rowOf, status: cell('status'), link: cell('docket link') };
+}
+function remindPutText_(sh, row, col, text) {
+  var cell = sh.getRange(row, col);
+  cell.setNumberFormat('@'); cell.setValue(safe_(text));
+}
+/** Makes the five reminder tabs with headers, setting labels with their notes, and the wording rows. Existing values are never overwritten. */
+function ensureRemindTabs_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  [[REMIND_T_.set, ['Setting', 'Value', 'Note']], [REMIND_T_.word, REMIND_WORD_HEAD_], [REMIND_T_.plan, REMIND_PLAN_HEAD_], [REMIND_T_.log, REMIND_LOG_HEAD_], [REMIND_T_.dock, REMIND_DOCK_HEAD_]].forEach(function (t) {
+    if (!ss.getSheetByName(t[0])) ss.insertSheet(t[0]).setFrozenRows(1);
+    ensureHead_(t[0], t[1]);
+  });
+  var set = sheet_(REMIND_T_.set), col = set.getRange(1, 1, Math.max(1, Math.min(40, set.getMaxRows())), 3).getValues(), seen = {}, free = [];
+  col.forEach(function (r, j) { var l = s_(r[0]).toLowerCase(); if (l) seen[l] = j + 1; else if (j > 0) free.push(j + 1); });
+  REMIND_SET_.map(function (r) { return [r[1], r[3]]; }).concat(REMIND_SCRIPT_ROWS_).forEach(function (r) {
+    var row = seen[r[0].toLowerCase()];
+    if (!row) { row = free.shift(); if (!row) return; set.getRange(row, 1).setValue(r[0]); }
+    if (!s_(col[row - 1] ? col[row - 1][2] : '')) set.getRange(row, 3).setValue(r[1]);
+  });
+  var wh = sheet_(REMIND_T_.word), last = wh.getLastRow(), have = {}, add = [];
+  if (last >= 2) wh.getRange(2, 1, last - 1, 2).getValues().forEach(function (r) { have[s_(r[0]).toLowerCase() + '|' + s_(r[1]).toLowerCase()] = true; });
+  ['1', '2', '3', '4', 'Last', 'Any'].forEach(function (slot) {
+    ['Not kept', 'Kept'].forEach(function (st) {
+      if (!have[slot.toLowerCase() + '|' + st.toLowerCase()]) add.push([slot, st, '', '', last < 2 && !add.length ? REMIND_WORD_NOTE_ : '']);
+    });
+  });
+  if (add.length) {
+    var at = Math.max(last, 1) + 1, rng = wh.getRange(at, 1, add.length, REMIND_WORD_HEAD_.length);
+    if (wh.getMaxRows() < at + add.length - 1) wh.insertRowsAfter(wh.getMaxRows(), at + add.length - 1 - wh.getMaxRows());
+    rng.setNumberFormat('@'); rng.setValues(add);
+  }
+}
+
+/* ---------- reminders: decision ---------- */
+
+/**
+ * What one timer run does with today's rows (pure; no Apps Script calls). The rules run in order and stop at the first that returns.
+ *   inp = { now, cfg: { on, start, end, gap, hold }, rows: [{ slot, role, planned, due, status, tries }], pace: { usable, done, kept, owed, keptByLog },
+ *           docketSeen: minute or null, busy: undefined (calendar not read), null (free), a minute (busy until) or 'unreadable' }
+ * Returns { send: null or { slot, state, reason }, updates: [{ slot, status, due, reason }], needLedger, needCalendar, pollDocket }.
+ */
+function remindDecide_(inp) {
+  var cfg = inp.cfg, now = inp.now, pace = inp.pace || {}, upd = [], busy = inp.busy;
+  var rows = (inp.rows || []).map(function (r) { return { slot: r.slot, role: r.role, planned: r.planned, due: r.due === undefined ? null : r.due, status: r.status, tries: r.tries || 0 }; });
+  function open(r) { return r.status === 'planned' || r.status === 'held' || (r.status === 'failed' && r.tries < 3); }
+  function dueOf(r) { return r.due === null ? r.planned : r.due; }
+  function change(r, status, due, reason) {
+    var u = { slot: r.slot, reason: reason };
+    if (status) { r.status = status; u.status = status; }
+    if (due !== null && due !== undefined) { r.due = due; u.due = due; }
+    upd.push(u);
+  }
+  function closeAll(status, reason) { rows.forEach(function (r) { if (open(r)) change(r, status, null, reason); }); }
+  function result(send, needLedger, needCalendar) {
+    var r1 = rows[0];
+    return { send: send, updates: upd, needLedger: !!needLedger, needCalendar: !!needCalendar,
+      pollDocket: !!(cfg.on && now >= cfg.start && r1 && r1.status === 'planned' && now < dueOf(r1)) };
+  }
+  if (!cfg.on) return result(null);                                                         // R0
+  if (now < cfg.start) return result(null);                                                 // R1
+  var r1 = rows[0];                                                                          // R2
+  if (inp.docketSeen !== null && inp.docketSeen !== undefined && r1 && r1.status === 'planned' && r1.due === null && Math.max(inp.docketSeen, cfg.start) < r1.planned) {
+    change(r1, null, Math.max(inp.docketSeen, cfg.start), 'Docket tick seen at ' + remindClock_(inp.docketSeen));
+  }
+  if (now >= cfg.end) { closeAll('missed', 'window closed'); return result(null); }        // R3
+  if (pace.done) { closeAll('cancelled', 'no packs left'); return result(null); }          // R4
+  if (pace.usable && pace.kept && pace.owed <= 0) { closeAll('cancelled', 'minimum met'); return result(null); }
+  var cands = rows.filter(function (r) { return open(r) && dueOf(r) <= now; });             // R5
+  if (!cands.length) return result(null);
+  var c = cands[cands.length - 1];                                                           // R6
+  cands.forEach(function (r) { if (r !== c) change(r, 'merged', null, 'merged into slot ' + c.slot); });
+  var next = null;                                                                           // R7
+  rows.forEach(function (r) { if (r.slot === c.slot + 1) next = r; });
+  if (c.role !== 'last' && next && open(next) && next.planned - now < cfg.gap) { change(c, 'merged', null, 'next slot within gap'); return result(null, true); }
+  var carry = '';                                                                            // R8
+  if (c.role !== 'last' && cfg.hold) {
+    if (busy === undefined) return result(null, true, true);
+    if (typeof busy === 'number' && busy > now) {
+      // An event that runs past the window end holds the reminder until the window closes it (a due of 24 hours would not read back as a time).
+      change(c, 'held', Math.min(busy, cfg.end), 'calendar event until ' + remindClock_(Math.min(busy, cfg.end)));
+      return result(null, true);
+    }
+    if (busy === 'unreadable') carry = 'calendar unreadable; sent on time';
+  }
+  if (!pace.usable) {                                                                        // R9
+    if (pace.keptByLog) { change(c, 'skipped', null, 'pace figures unavailable'); return result(null, true); }
+    return result({ slot: c.slot, state: 'plain', reason: carry }, true);
+  }
+  return result({ slot: c.slot, state: pace.kept ? 'kept' : 'not kept', reason: carry }, true); // R10
+}
+
+/* ---------- reminders: sending and timer ---------- */
+
+/** Writes text into the Value cell of the Reminder Settings row with that label (Status or Docket link), only when it differs. */
+function remindSetStatus_(label, text) {
+  var sh = sheet_(REMIND_T_.set), v = sh.getRange(1, 1, Math.max(1, Math.min(40, sh.getMaxRows())), 3).getValues(), want = s_(label).toLowerCase(), i;
+  for (i = 1; i < v.length; i++) {
+    if (s_(v[i][0]).toLowerCase() === want) {
+      if (s_(v[i][1]) !== s_(safe_(text))) remindPutText_(sh, i + 1, 2, text);
+      return true;
+    }
+  }
+  return false;
+}
+function remindStatus_(R, text) {
+  R.statusText = text + (R.tzDiff ? ' - time zones differ' : '');
+  if (R.dry || R.set.status === R.statusText) return;
+  remindSetStatus_('Status', R.statusText);
+  R.set.status = R.statusText;
+}
+function remindContext_(dry) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), tzs = ss.getSpreadsheetTimeZone(), now = new Date(), set = remindSetRead_();
+  return { dry: !!dry, tzs: tzs, tzDiff: tzs !== tz_(), now: now, nowMs: now.getTime(), today: Utilities.formatDate(now, tzs, 'yyyy-MM-dd'),
+    nowMin: remindMin_(Utilities.formatDate(now, tzs, 'HH:mm')), cfg: set.cfg, set: set, busy: undefined, planRows: null, poll: false, seenMin: null, log: [], statusText: '', decision: null, pb: null, sent: null };
+}
+function remindLast_(word) {
+  try { PropertiesService.getScriptProperties().setProperty('REMIND_LAST', nowText_() + ' ' + word); } catch (err) { /* the property store is out of reach */ }
+}
+
+/* ---- the log ---- */
+
+function remindLogRead_() {
+  var sh = sheet_(REMIND_T_.log), last = sh.getLastRow();
+  if (last < 2) return [];
+  var from = Math.max(2, last - 39);
+  return sh.getRange(from, 1, last - from + 1, REMIND_LOG_HEAD_.length).getValues().map(function (r, i) {
+    return { row: from + i, dirty: false, v: r.map(function (x, j) { return j === 0 ? day_(x) : (j === RLOG_.sent || j === RLOG_.upd ? stamp_(x) : s_(x)); }) };
+  });
+}
+function remindOpenRow_(r) { var st = r.v[RLOG_.status]; return st === 'planned' || st === 'held' || (st === 'failed' && (Number(r.v[RLOG_.tries]) || 0) < 3); }
+function remindRowIn_(r) {
+  return { slot: Number(r.v[RLOG_.slot]), role: r.v[RLOG_.role], planned: remindMin_(r.v[RLOG_.planned]), due: r.v[RLOG_.due] === '' ? null : remindMin_(r.v[RLOG_.due]),
+    status: r.v[RLOG_.status], tries: Number(r.v[RLOG_.tries]) || 0 };
+}
+function remindApply_(r, u) {
+  if (u.status) r.v[RLOG_.status] = u.status;
+  if (u.due !== undefined && u.due !== null) r.v[RLOG_.due] = remindClock_(u.due);
+  if (u.reason !== undefined) r.v[RLOG_.reason] = u.reason;
+  r.dirty = true;
+}
+/** Writes every changed row (one write each) and appends the new ones (one write for all). Nothing in a dry run. */
+function remindFlush_(R) {
+  if (R.dry) return;
+  var sh = sheet_(REMIND_T_.log), stamp = nowText_(), fresh = [], g;
+  R.log.forEach(function (r) {
+    if (!r.dirty) return;
+    r.v[RLOG_.upd] = stamp;
+    if (r.row === null) { fresh.push(r); return; }
+    g = sh.getRange(r.row, 1, 1, REMIND_LOG_HEAD_.length);
+    g.setNumberFormat('@'); g.setValues([r.v.map(safe_)]);
+    r.dirty = false;
+  });
+  if (fresh.length) {
+    var at = sh.getLastRow() + 1;
+    paceFit_(sh, at + fresh.length - 1);
+    g = sh.getRange(at, 1, fresh.length, REMIND_LOG_HEAD_.length);
+    g.setNumberFormat('@'); g.setValues(fresh.map(function (r) { return r.v.map(safe_); }));
+    fresh.forEach(function (r, i) { r.row = at + i; r.dirty = false; });
+  }
+}
+function remindPlanRows_(R) {
+  if (R.planRows) return R.planRows;
+  var sh = sheet_(REMIND_T_.plan), last = sh.getLastRow(), out = [];
+  if (last >= 2) {
+    var from = Math.max(2, last - 299);
+    sh.getRange(from, 1, last - from + 1, REMIND_PLAN_HEAD_.length).getValues().forEach(function (r) {
+      out.push({ date: day_(r[0]), slot: s_(r[1]), time: isDate_(r[2]) ? Utilities.formatDate(r[2], R.tzs, 'HH:mm') : s_(r[2]),
+        notKeptTitle: s_(r[3]), notKeptBody: s_(r[4]), keptTitle: s_(r[5]), keptBody: s_(r[6]) });
+    });
+  }
+  R.planRows = out;
+  return out;
+}
+function remindWording_() {
+  var sh = sheet_(REMIND_T_.word), last = sh.getLastRow();
+  if (last < 2) return [];
+  return sh.getRange(2, 1, Math.min(last - 1, 60), 4).getValues().map(function (r) { return { slot: s_(r[0]), state: s_(r[1]), title: s_(r[2]), body: s_(r[3]) }; });
+}
+
+/* ---- the calendar ---- */
+
+/** Minute of today until which a timed event of the default calendar is under way, null when none, 'unreadable' on any error. Titles are never read. */
+function remindBusy_(R) {
+  try {
+    var best = null;
+    CalendarApp.getDefaultCalendar().getEvents(new Date(R.nowMs), new Date(R.nowMs + 60000)).forEach(function (e) {
+      if (e.isAllDayEvent() || e.getMyStatus() === CalendarApp.GuestStatus.NO) return;
+      var from = e.getStartTime().getTime(), end = e.getEndTime(), m;
+      if (!(from <= R.nowMs && R.nowMs < end.getTime())) return;
+      m = Utilities.formatDate(end, R.tzs, 'yyyy-MM-dd') > R.today ? 1440 : remindMin_(Utilities.formatDate(end, R.tzs, 'HH:mm'));
+      if (best === null || m > best) best = m;
+    });
+    return best;
+  } catch (err) { return 'unreadable'; }
+}
+
+/* ---- one pass over today's rows ---- */
+
+/** The ledger's status without the suffix it gets when the sheet and script time zones differ. */
+function remindPaceWord_(status) { return s_(status).replace(/ - time zones differ$/, ''); }
+function remindPaceIn_(pb, R, withLog) {
+  if (!pb) return { usable: false, done: false, kept: false, owed: 0, keptByLog: false };
+  var word = remindPaceWord_(pb.status), usable = word === 'ok' && pb.today === R.today, done = word === 'done', byLog = false;
+  if (withLog && !usable && !done) paceCol_(T_.log, 1).forEach(function (r) { if (day_(r[0]) === R.today) byLog = true; });
+  return { usable: usable, done: done, kept: !pb.streakAtRisk, owed: pb.owedToday === null || pb.owedToday === undefined ? 0 : pb.owedToday, keptByLog: byLog };
+}
+function remindOkStatus_(R, mine) {
+  if (mine.length) return 'on: ' + R.today + ', ' + mine.length + ' reminders, plan from ' + (mine[0].v[RLOG_.source] || 'settings');
+  return R.nowMin < R.cfg.start ? 'on, window not open yet' : 'on, no reminders today';
+}
+/** Steps 2a to 2e of a run: close old rows, make today's rows, decide, ledger, calendar, apply, send. Returns a one-word result. */
+function remindCycle_(R) {
+  var cfg = R.cfg, today = R.today, L = remindLogRead_(), mine, plan, word = 'idle', pb = null, d, i;
+  R.log = L;
+  L.forEach(function (r) {
+    if (r.v[RLOG_.status] === 'sending') remindApply_(r, { status: 'sent', reason: 'run ended during send' });
+    else if (r.v[RLOG_.date] < today && remindOpenRow_(r)) remindApply_(r, { status: 'missed', reason: 'day ended' });
+  });
+  if (!cfg.on) { remindFlush_(R); remindStatus_(R, 'off'); return 'off'; }
+  if (cfg.problems.length) { remindFlush_(R); remindStatus_(R, 'needs settings: ' + remindIssues_(cfg, false).join(', ')); return 'settings'; }
+  mine = L.filter(function (r) { return r.v[RLOG_.date] === today; });
+  if (!mine.length && (R.dry || cfg.slotProblems.length || (R.nowMin >= cfg.start && R.nowMin < cfg.end))) {
+    plan = remindDayPlan_(cfg, remindPlanRows_(R), today);
+    if (!plan.slots.length) { remindFlush_(R); remindStatus_(R, 'needs settings: ' + remindIssues_(cfg, false).join(', ')); return 'settings'; }
+    if (R.dry || (R.nowMin >= cfg.start && R.nowMin < cfg.end)) {
+      plan.slots.forEach(function (s) {
+        var r = { row: null, dirty: true, v: [today, String(s.slot), s.role, remindClock_(s.planned), '', 'planned', '', '0', '', '', '', '', '', plan.problem, plan.source, ''] };
+        L.push(r); mine.push(r);
+      });
+    }
+  }
+  remindStatus_(R, remindOkStatus_(R, mine));
+  var inWin = mine.length && R.nowMin >= cfg.start && R.nowMin < cfg.end;
+  function decide(withLog) {
+    return remindDecide_({ now: R.nowMin, cfg: cfg, rows: mine.map(remindRowIn_), pace: remindPaceIn_(inWin ? pb : null, R, withLog), docketSeen: R.seenMin, busy: R.busy });
+  }
+  if (inWin) pb = paceBlock_();
+  d = decide(false);
+  if (inWin && (d.needLedger || ((remindPaceWord_(pb.status) === 'ok' || remindPaceWord_(pb.status) === 'done') && pb.today !== today))) {
+    try { paceRun_(); } catch (err) { /* the ledger's own status shows the problem; the stored figures are used */ }
+    pb = paceBlock_();
+    d = decide(true);
+  }
+  if (d.needCalendar) { R.busy = remindBusy_(R); d = decide(true); }
+  d.updates.forEach(function (u) {
+    for (i = 0; i < mine.length; i++) if (Number(mine[i].v[RLOG_.slot]) === u.slot) remindApply_(mine[i], u);
+  });
+  R.poll = d.pollDocket; R.decision = d; R.pb = pb;
+  remindFlush_(R);
+  if (d.updates.length) word = 'changed';
+  if (d.send) {
+    for (i = 0; i < mine.length; i++) if (Number(mine[i].v[RLOG_.slot]) === d.send.slot) word = remindSend_(R, mine[i], d.send, pb, mine.length);
+  }
+  return word;
+}
+
+/* ---- text and sending ---- */
+
+/** Title, body, badge and url for a slot. Reads the figures the placeholders need and the wording tabs. */
+function remindCompose_(R, row, slot, state, pb, n) {
+  var cfg = R.cfg, nextPack = '', reviews = 0, sessions = null, planRow = null;
+  try { var st = state_(); nextPack = st.stepA === 'done' ? '' : st.laneA; } catch (e1) { nextPack = ''; }
+  try { rows_(T_.prog, 8).forEach(function (r) {
+    var s = s_(r[3]).toLowerCase(), due = day_(r[7]);
+    if ((s === 'learned' || s === 'parked') && due && due <= R.today) reviews++;
+  }); } catch (e2) { reviews = 0; }
+  try { sessions = boardSessionsToday_(R.today); } catch (e3) { sessions = null; }
+  var vars = remindVars_(pb, { sessions: sessions, nextPack: nextPack, reviews: reviews, left: cfg.end - R.nowMin, end: remindClock_(cfg.end), slot: slot, slots: n, today: R.today });
+  if (row && row.v[RLOG_.source] === 'plan') {
+    R.planRows = null;
+    remindPlanRows_(R).forEach(function (p) { if (p.date === R.today && Number(p.slot) === slot) planRow = p; });
+  }
+  var pick = remindPick_(slot, n, state, planRow, remindWording_(), cfg);
+  var owed = pb && pb.owedToday !== null && pb.owedToday !== undefined ? Number(pb.owedToday) || 0 : 0;
+  return {
+    title: remindText_(pick.title, vars, 100) || cfg.title || REMIND_FALLBACK_.title, body: remindText_(pick.body, vars, 300),
+    badge: state === 'plain' ? null : Math.max(0, Math.min(999, Math.round(owed))), url: nextPack === '' && reviews > 0 ? './?open=reviews' : './?open=start'
+  };
+}
+function remindPayload_(c, today, slot) {
+  var p = { title: c.title, body: c.body, url: c.url, tag: 'cfa-remind' };
+  if (c.badge !== null) p.badge = c.badge;
+  p.day = today; p.slot = slot;
+  return p;
+}
+/** Claims the row, pushes to at most ten devices and records the outcome. A row is claimed (and flushed) before any push, so it is sent at most once. */
+function remindSend_(R, row, send, pb, n) {
+  var c = remindCompose_(R, row, send.slot, send.state, pb, n);
+  if (R.dry) { R.sent = c; R.sent.devices = devices_().length; return 'would send'; }
+  var tries = (Number(row.v[RLOG_.tries]) || 0) + 1;
+  row.v[RLOG_.status] = 'sending'; row.v[RLOG_.tries] = String(tries); row.v[RLOG_.sent] = nowText_(); row.v[RLOG_.state] = send.state;
+  row.v[RLOG_.title] = c.title; row.v[RLOG_.body] = c.body; row.v[RLOG_.badge] = c.badge === null ? '' : String(c.badge);
+  if (send.reason) row.v[RLOG_.reason] = send.reason;
+  row.dirty = true;
+  remindFlush_(R);
+  SpreadsheetApp.flush();
+  var devs = devices_().slice(0, 10), ok = 0, payload = remindPayload_(c, R.today, send.slot);
+  if (!devs.length) {
+    row.v[RLOG_.status] = 'skipped'; row.v[RLOG_.reason] = 'no device';
+  } else {
+    devs.forEach(function (dv) {
+      try { var r = sendPush_(dv, payload); if (r.status >= 200 && r.status <= 299) ok++; }
+      catch (err) { try { noteSent_(dv.endpoint, -1); } catch (err2) { /* the device row is out of reach */ } }
+    });
+    row.v[RLOG_.dev] = ok + ' of ' + devs.length + ' accepted';
+    if (ok > 0) row.v[RLOG_.status] = 'sent';
+    else if (tries >= 3) { row.v[RLOG_.status] = 'missed'; row.v[RLOG_.reason] = 'push failed 3 times'; }
+    else row.v[RLOG_.status] = 'failed';
+  }
+  row.dirty = true;
+  remindFlush_(R);
+  return row.v[RLOG_.status] === 'sent' ? 'sent' : row.v[RLOG_.status];
+}
+
+/* ---- the timer ---- */
+
+function remindNowMin_() { return remindMin_(Utilities.formatDate(new Date(), SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), 'HH:mm')); }
+/** The timer handler. Never throws. Phase 1 (locked): rows, ledger, calendar, send, Docket plan. Phase 2 (unlocked): one Docket call. Phase 3 (locked): record it. */
+function remindTick() {
+  var t0 = Date.now(), lock = LockService.getScriptLock(), held = false, R = null, word = 'idle', plan = null, job = null, result = null, rec = null;
+  VAPID_MEMO_ = {};
+  try {
+    try { lock.waitLock(10000); held = true; } catch (errLock) { return; }
+    R = remindContext_(false);
+    R.seenMin = docketLinked_() ? docketSeenMinute_(R.today) : null;
+    if (!docketLinked_()) docketStatus_('not linked');
+    word = remindCycle_(R);
+    if (R.cfg.on && !R.cfg.problems.length && docketLinked_()) plan = docketPlan_(R.cfg, R.today);
+    lock.releaseLock(); held = false;
+    if (plan && plan.allowed && Date.now() - t0 < 90000) job = plan.job || (R.poll && R.cfg.dFirst && remindPollUseful_(R) ? { kind: 'read' } : null);
+    if (job) {
+      try {
+        result = docketCall_(job);
+        lock.waitLock(10000); held = true;
+        rec = docketRecord_(job, result, R.cfg, R.today, remindNowMin_());
+        if (rec && rec.seenNow) {
+          var now = new Date();
+          R.now = now; R.nowMs = now.getTime(); R.nowMin = remindNowMin_(); R.seenMin = docketSeenMinute_(R.today);
+          word = remindCycle_(R) || word;
+        }
+      } catch (errDocket) {
+        try { remindSetStatus_('Docket link', detail_(errDocket && errDocket.message ? errDocket.message : errDocket)); } catch (errLink) { /* the settings tab is out of reach */ }
+      }
+    }
+    remindLast_(word);
+  } catch (err) {
+    try { remindSetStatus_('Status', 'error: ' + detail_(err && err.message ? err.message : err)); } catch (err2) { /* the status cell is out of reach too */ }
+    remindLast_('error');
+  } finally {
+    if (held) { try { lock.releaseLock(); } catch (err3) { /* already released */ } }
+    VAPID_MEMO_ = null;
+  }
+}
+/** False when today's resolved codes (for the current item names) have no item before the morning one: no read could bring the first ask earlier. */
+function remindPollUseful_(R) {
+  try {
+    var c = JSON.parse(PropertiesService.getScriptProperties().getProperty('DOCKET_CODES') || 'null');
+    if (!c || c.prev || c.names !== docketNameKey_(R.cfg)) return true;
+    return Utilities.formatDate(new Date(Number(c.at) || 0), R.tzs, 'yyyy-MM-dd') !== R.today;
+  } catch (err) { return true; }
+}
+function remindDropTriggers_() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'remindTick') ScriptApp.deleteTrigger(t); });
+}
+function remindEsc_(t) { return s_(t).replace(/[<>&"]/g, ''); }
+function remindStartFromMenu() {
+  ensureRemindTabs_();
+  remindDropTriggers_();
+  ScriptApp.newTrigger('remindTick').timeBased().everyMinutes(REMIND_EVERY_).create();
+  dialog_('Reminder timer', '<p>The timer is on and runs every ' + REMIND_EVERY_ + ' minutes.</p><p>Status: ' + remindEsc_(remindSetRead_().status || 'not run yet') + '</p>');
+}
+function remindStopFromMenu() {
+  remindDropTriggers_();
+  dialog_('Reminder timer', '<p>The timer is off. Nothing more is sent until it is started again.</p>');
+}
+
+/* ---- the dry run ---- */
+
+/** What the next run would do, without sending, writing a log row, calling Docket or changing a property. The ledger is refreshed, as Update pace does. */
+function remindPreview_() {
+  var R = remindContext_(true), word, pb, d, slot = 1, state = 'plain', c = null, n;
+  R.seenMin = docketLinked_() ? docketSeenMinute_(R.today) : null;
+  word = remindCycle_(R);
+  var rows = R.log.filter(function (r) { return r.v[RLOG_.date] === R.today; });
+  n = rows.length;
+  if (R.cfg.hold && R.busy === undefined && !R.cfg.problems.length && R.cfg.on) R.busy = remindBusy_(R);
+  d = R.decision;
+  if (R.sent) c = R.sent;
+  else if (n && !R.cfg.problems.length) {
+    pb = R.pb || paceBlock_();
+    rows.forEach(function (r) { if (remindOpenRow_(r) && slot === 1 && !r.slotPicked) { slot = Number(r.v[RLOG_.slot]); r.slotPicked = true; } });
+    state = remindPaceWord_(pb.status) === 'ok' && pb.today === R.today ? (pb.streakAtRisk ? 'not kept' : 'kept') : 'plain';
+    c = remindCompose_(R, rows[0], slot, state, pb, n);
+  }
+  return {
+    status: R.statusText, today: R.today, now: remindClock_(R.nowMin), source: rows.length ? rows[0].v[RLOG_.source] : '',
+    rows: rows.map(function (r) { return { slot: Number(r.v[RLOG_.slot]), role: r.v[RLOG_.role], planned: r.v[RLOG_.planned], due: r.v[RLOG_.due], status: r.v[RLOG_.status] }; }),
+    decision: d ? { send: d.send ? { slot: d.send.slot, state: d.send.state } : null, updates: d.updates, word: word } : { send: null, updates: [], word: word },
+    title: c ? c.title : '', body: c ? c.body : '', badge: c ? c.badge : null, url: c ? c.url : '', devices: devices_().length,
+    docket: docketLinked_() ? docketPreview_(R.today) : { linked: false, seenAt: '', codes: 'absent' },
+    calendar: R.busy === undefined ? 'not read' : (R.busy === null ? 'free' : (R.busy === 'unreadable' ? 'unreadable' : 'busy until ' + remindClock_(R.busy))),
+    last: s_(PropertiesService.getScriptProperties().getProperty('REMIND_LAST'))
+  };
+}
+function remindPreviewFromMenu() {
+  var lock = LockService.getScriptLock(), p;
+  try { lock.waitLock(15000); } catch (err) { dialog_('Busy', '<p>The sheet is busy, try again.</p>'); return; }
+  try { p = remindPreview_(); } catch (err3) { dialog_('Reminders', '<p>' + remindEsc_(err3 && err3.message ? err3.message : err3) + '</p>'); return; } finally { lock.releaseLock(); }
+  var html = '<p>Status: ' + remindEsc_(p.status) + '. Now ' + p.now + ', plan from ' + remindEsc_(p.source || 'none') + '.</p><ul>';
+  p.rows.forEach(function (r) { html += '<li>Slot ' + r.slot + ' (' + r.role + '): ' + r.planned + (r.due ? ' due ' + r.due : '') + ', ' + r.status + '</li>'; });
+  html += '</ul><p>' + (p.decision.send ? 'Would send slot ' + p.decision.send.slot + ' now.' : 'Nothing would be sent now.') + '</p>';
+  if (p.title || p.body) html += '<p><b>' + remindEsc_(p.title) + '</b><br>' + remindEsc_(p.body).replace(/\n/g, '<br>') + '</p>';
+  html += '<p>Devices: ' + p.devices + '. Calendar: ' + remindEsc_(p.calendar) + '. Docket: ' + (p.docket.linked ? 'linked' : 'not linked') + '.</p>';
+  dialog_('Reminders', html);
+}
+
+/* ---------- reminders: Docket link ---------- */
+
+// The address and the key of Docket's web app live only in the script properties DOCKET_URL and DOCKET_KEY. They are never written to a cell,
+// never returned by an action, and never put in a message or a log line. Docket's own script is not changed: its one data action (sync) serves both jobs.
+var DOCKET_SLOW_MS_ = 30000;
+var DOCKET_BACKOFF_MS_ = 1800000;
+var DOCKET_BUSY_MS_ = 120000;
+var DOCKET_TRIES_ = 5;
+var DOCKET_LOG_ROWS_ = 20;
+
+function docketProp_(k) { return PropertiesService.getScriptProperties().getProperty(k); }
+function docketJson_(k) { try { var o = JSON.parse(docketProp_(k) || 'null'); return o && typeof o === 'object' ? o : null; } catch (err) { return null; } }
+function docketLinked_() { return !!(docketProp_('DOCKET_URL') && docketProp_('DOCKET_KEY')); }
+/** The text for a message or a cell: addresses and long tokens masked, and the stored address and key removed whatever they look like. */
+function docketClean_(t) {
+  var x = s_(t), url = docketProp_('DOCKET_URL'), key = docketProp_('DOCKET_KEY');
+  if (url) x = x.split(url).join('[address]');
+  if (key) x = x.split(key).join('[key]');
+  return detail_(x);
+}
+function docketStatus_(text) { try { remindSetStatus_('Docket link', text); } catch (err) { /* the settings tab is not there yet */ } }
+function docketClock_(min) { return ('0' + Math.floor(min / 60)).slice(-2) + ':' + ('0' + (min % 60)).slice(-2); }
+function docketNameKey_(cfg) { return s_(cfg.dMorning).toLowerCase() + '|' + s_(cfg.dLater).toLowerCase(); }
+
+/** Today's state of the calls. A new date starts the day's counters again; the back-off and the busy mark carry over. */
+function docketState_(today) {
+  var st = docketJson_('DOCKET_STATE') || {};
+  var out = { date: s_(st.date), calls: Number(st.calls) || 0, ms: Number(st.ms) || 0, fails: Number(st.fails) || 0, backoffUntil: Number(st.backoffUntil) || 0, busyAt: Number(st.busyAt) || 0 };
+  if (out.date !== today) { out.date = today; out.calls = 0; out.ms = 0; }
+  return out;
+}
+function docketSaveState_(st) { PropertiesService.getScriptProperties().setProperty('DOCKET_STATE', JSON.stringify(st)); }
+
+/** The minute of the day at which the item before the morning item was first seen ticked today, or null. */
+function docketSeenMinute_(today) {
+  var v = s_(docketProp_('DOCKET_SEEN'));
+  if (v.slice(0, 10) !== today) return null;
+  var p = v.slice(11).split(':'), h = Number(p[0]), m = Number(p[1]);
+  return isNaN(h) || isNaN(m) ? null : h * 60 + m;
+}
+function docketPreview_(today) {
+  var seen = docketSeenMinute_(today), codes = docketJson_('DOCKET_CODES');
+  return { linked: docketLinked_(), seenAt: seen === null ? '' : docketClock_(seen), codes: codes ? 'present' : 'absent' };
+}
+
+/** Pure: finds the two study items in Docket's lists. Core is searched first (name, or name @ place), then Any time. prev is the Core item just before the morning item. */
+function docketResolve_(settings, morning, later) {
+  var core = settings && Array.isArray(settings.core) ? settings.core : [], any = settings && Array.isArray(settings.anytime) ? settings.anytime : [];
+  function find(name) {
+    var n = s_(name).toLowerCase(), i;
+    if (!n) return { code: '', list: '', index: -1 };
+    for (i = 0; i < core.length; i++) {
+      var t = s_(core[i] && core[i].t).toLowerCase(), pl = s_(core[i] && core[i].place).toLowerCase();
+      if (t === n || (pl && t + ' @ ' + pl === n)) return { code: 'c' + i, list: 'core', index: i };
+    }
+    for (i = 0; i < any.length; i++) if (s_(any[i]).toLowerCase() === n) return { code: 'a' + i, list: 'any time', index: i };
+    return { code: '', list: '', index: -1 };
+  }
+  var m = find(morning), l = find(later);
+  return { morning: m, later: l, prev: m.list === 'core' && m.index > 0 ? 'c' + (m.index - 1) : '' };
+}
+
+function docketSheet_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss.getSheetByName(REMIND_T_.dock)) { ss.insertSheet(REMIND_T_.dock).setFrozenRows(1); ensureHead_(REMIND_T_.dock, REMIND_DOCK_HEAD_); }
+  return sheet_(REMIND_T_.dock);
+}
+/** The last rows of Docket Log: { r (sheet row), date, item, code, status, tries }. */
+function docketLogRows_(sh) {
+  var last = sh.getLastRow(), from = Math.max(2, last - DOCKET_LOG_ROWS_ + 1);
+  if (last < 2) return [];
+  return sh.getRange(from, 1, last - from + 1, REMIND_DOCK_HEAD_.length).getValues().map(function (v, i) {
+    return { r: from + i, date: day_(v[0]), item: s_(v[1]), code: s_(v[2]), status: s_(v[3]), tries: Number(v[4]) || 0 };
+  });
+}
+function docketPut_(sh, r, date, item, code, status, tries, note) {
+  putRow_(sh, r, [date, item, code, status, tries, nowText_(), note], ['t', 't', 't', 't', 'n', 's', 't']);
+}
+/** The (date, item) pairs due for a tick: from the last 3 rows of Pace Days, today and the two days before. */
+function docketDue_(cfg, today) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName(PACE_T_.days), out = [];
+  if (!sh || (!cfg.dMorning && !cfg.dLater)) return out;
+  var last = sh.getLastRow(), from = Math.max(2, last - 2), oldest = ymdAdd_(today, -2);
+  if (last < 2) return out;
+  sh.getRange(from, 1, last - from + 1, PACE_DAYS_HEAD_.length).getValues().forEach(function (v) {
+    var date = day_(v[0]);
+    if (!date || date < oldest || date > today || s_(v[10]).toLowerCase() !== 'yes') return;
+    if (cfg.dMorning) out.push({ date: date, item: 'morning' });
+    if (cfg.dLater && (Number(v[4]) || 0) >= (Number(v[1]) || 0)) out.push({ date: date, item: 'later' });
+  });
+  return out;
+}
+
+/**
+ * Called under the lock. Adds a pending row for each tick that is due and has none, then picks the oldest date that has rows to send.
+ * allowed: linked, not in back-off, under the day's caps, and no other call in progress. Reads at most Pace Days and Docket Log; writes only new rows.
+ */
+function docketPlan_(cfg, today) {
+  var out = { job: null, allowed: false };
+  if (!docketLinked_()) { docketStatus_('not linked'); return out; }
+  var st = docketState_(today), now = Date.now();
+  out.allowed = now >= st.backoffUntil && st.calls < DOCKET_MAX_CALLS_ && st.ms < DOCKET_MAX_MS_ && !(st.busyAt && now - st.busyAt < DOCKET_BUSY_MS_);
+  var due = docketDue_(cfg, today);
+  if (!due.length) return out;
+  var sh = docketSheet_(), rows = docketLogRows_(sh), next = sh.getLastRow() + 1;
+  due.forEach(function (d) {
+    var have = rows.filter(function (x) { return x.date === d.date && x.item === d.item; });
+    if (have.length) return;
+    var row = { r: next, date: d.date, item: d.item, code: '', status: cfg.dTicks ? 'pending' : 'skipped', tries: 0 };
+    docketPut_(sh, next, d.date, d.item, '', row.status, 0, cfg.dTicks ? '' : 'Docket ticks are off');
+    next++; rows.push(row);
+  });
+  var codes = docketJson_('DOCKET_CODES'), changed = !codes || codes.names !== docketNameKey_(cfg), pick = '';
+  var eligible = rows.filter(function (x) {
+    return ((x.status === 'pending' || x.status === 'failed') && x.tries < DOCKET_TRIES_) || (x.status === 'not found' && changed);
+  }).filter(function (x) { return due.some(function (d) { return d.date === x.date && d.item === x.item; }); });
+  eligible.forEach(function (x) { if (!pick || x.date < pick) pick = x.date; });
+  if (pick) out.job = { kind: 'tick', date: pick, items: eligible.filter(function (x) { return x.date === pick; }).map(function (x) { return { item: x.item }; }), names: { morning: cfg.dMorning, later: cfg.dLater } };
+  return out;
+}
+
+/**
+ * Called with no lock held. Makes at most one request. job is a tick job or { kind: 'read' }. Returns { ok, problem, ms, data, sent }.
+ * sent holds the codes put in a tick request (null when the codes were not known and the request was a plain read). Writes no cell.
+ */
+function docketCall_(job) {
+  var props = PropertiesService.getScriptProperties(), url = props.getProperty('DOCKET_URL'), key = props.getProperty('DOCKET_KEY');
+  var res = { ok: false, problem: '', ms: 0, data: null, sent: null };
+  if (!url || !key) { res.problem = 'not linked'; return res; }
+  var body = { key: key, action: 'sync' };
+  if (job && job.kind === 'tick') {
+    var codes = docketJson_('DOCKET_CODES'), names = job.names || {}, fresh = codes && codes.names === s_(names.morning).toLowerCase() + '|' + s_(names.later).toLowerCase() && Date.now() - (Number(codes.at) || 0) < DOCKET_CODES_MS_;
+    var sent = {}, ticks = [];
+    (job.items || []).forEach(function (x) {
+      var c = fresh ? s_(codes[x.item]) : '';
+      if (c) { sent[x.item] = c; if (ticks.indexOf(c) < 0) ticks.push(c); }
+    });
+    if (ticks.length) { body.day = { date: job.date, ticks: ticks, stamp: '' }; res.sent = sent; }
+  }
+  var t0 = Date.now(), cur = docketJson_('DOCKET_STATE') || {};
+  cur.busyAt = t0;
+  docketSaveState_(cur);
+  try {
+    var resp = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', payload: JSON.stringify(body), muteHttpExceptions: true, followRedirects: true });
+    var code = resp.getResponseCode(), reply = null;
+    if (code !== 200) res.problem = 'Docket answered with status ' + code;
+    else {
+      try { reply = JSON.parse(resp.getContentText()); } catch (err) { reply = null; }
+      if (!reply || typeof reply !== 'object') res.problem = 'Docket reply not understood';
+      else if (!reply.ok) res.problem = reply.auth ? 'Docket refused the key' : (docketClean_(reply.error) || 'Docket refused the request');
+      else if (!reply.data || !reply.data.day || !reply.data.settings || !Array.isArray(reply.data.settings.core)) res.problem = 'Docket script too old';
+      else { res.ok = true; res.data = reply.data; }
+    }
+  } catch (err2) { res.problem = docketClean_(err2 && err2.message ? err2.message : err2) || 'Docket request failed'; }
+  res.ms = Math.max(0, Date.now() - t0);
+  var after = docketJson_('DOCKET_STATE') || {};
+  after.busyAt = 0;
+  docketSaveState_(after);
+  return res;
+}
+
+/**
+ * Called under the lock after docketCall_. Updates the counters and back-off, the saved codes, the first sighting of the item before the morning item,
+ * the Docket Log rows of a tick job, and the Docket link status. Returns { seenNow }.
+ */
+function docketRecord_(job, result, cfg, today, nowMinute) {
+  var out = { seenNow: false }, props = PropertiesService.getScriptProperties(), st = docketState_(today), now = Date.now();
+  st.calls++; st.ms += Math.max(0, Number(result.ms) || 0); st.busyAt = 0;
+  if (!result.ok || result.ms > DOCKET_SLOW_MS_) { st.fails++; if (st.fails >= 3) st.backoffUntil = now + DOCKET_BACKOFF_MS_; } else st.fails = 0;
+  docketSaveState_(st);
+  var sent = result.sent && typeof result.sent === 'object' ? result.sent : null, sh = null, rows = [];
+  function logFor(item) {
+    var hit = null;
+    rows.forEach(function (x) { if (x.date === job.date && x.item === item) hit = x; });
+    return hit;
+  }
+  if (job && job.kind === 'tick') { sh = docketSheet_(); rows = docketLogRows_(sh); }
+  if (!result.ok) {
+    docketStatus_(s_(result.problem) || 'Docket request failed');
+    if (sh && sent) (job.items || []).forEach(function (x) {
+      var row = logFor(x.item);
+      if (row && sent[x.item]) docketPut_(sh, row.r, row.date, row.item, sent[x.item], 'failed', row.tries + 1, docketClean_(result.problem));
+    });
+    return out;
+  }
+  var data = result.data, found = docketResolve_(data.settings, cfg.dMorning, cfg.dLater), prev = found.prev;
+  var codes = { at: now, prev: prev, morning: found.morning.code, later: found.later.code, version: s_(data.version), names: docketNameKey_(cfg) };
+  props.setProperty('DOCKET_CODES', JSON.stringify(codes));
+  var ticks = Array.isArray(data.day.ticks) ? data.day.ticks : [];
+  if (cfg.dFirst && prev && s_(data.today) === today && ticks.indexOf(prev) >= 0 && docketSeenMinute_(today) === null) {
+    props.setProperty('DOCKET_SEEN', today + ' ' + docketClock_(nowMinute));
+    out.seenNow = true;
+  }
+  if (sh) (job.items || []).forEach(function (x) {
+    var row = logFor(x.item), code = found[x.item].code;
+    if (!row) return;
+    if (!code) { docketPut_(sh, row.r, row.date, row.item, '', 'not found', row.tries, 'Name not in Docket lists'); return; }
+    if (!sent || !sent[x.item]) {
+      if (row.status === 'not found') docketPut_(sh, row.r, row.date, row.item, code, 'pending', row.tries, '');
+      return;
+    }
+    if (sent[x.item] !== code) { docketPut_(sh, row.r, row.date, row.item, code, 'failed', row.tries + 1, 'Docket lists changed'); return; }
+    if (job.date === s_(data.today) && ticks.indexOf(code) < 0) docketPut_(sh, row.r, row.date, row.item, code, 'failed', row.tries + 1, 'Docket did not keep the tick');
+    else docketPut_(sh, row.r, row.date, row.item, code, 'set', row.tries + 1, '');
+  });
+  docketStatus_('linked');
+  return out;
+}
+
+/* The link dialog and its three server functions (called from the dialog through google.script.run). */
+
+function docketLinkFromMenu() {
+  var html = '<div style="font:14px/1.5 sans-serif"><p><b id="st">' + (docketLinked_() ? 'Linked' : 'Not linked') + '</b></p>'
+    + '<p>Paste the connection code that Docket shows (its menu, Show connection code).</p>'
+    + '<input id="c" type="password" autocomplete="off" style="width:100%;box-sizing:border-box"><p id="m" style="min-height:3em"></p>'
+    + '<button onclick="go(\'saveDocketLink\')">Save</button> <button onclick="go(\'testDocketLink\')">Test</button> <button onclick="go(\'clearDocketLink\')">Remove</button></div>'
+    + '<script>function show(r){document.getElementById("m").textContent=r.message||"";if(r.linked!==undefined)document.getElementById("st").textContent=r.linked?"Linked":"Not linked";}'
+    + 'function go(fn){var f=document.getElementById("c"),v=f.value;document.getElementById("m").textContent="Working...";'
+    + 'var run=google.script.run.withSuccessHandler(function(r){if(fn==="saveDocketLink")f.value="";show(r);}).withFailureHandler(function(){show({message:"Something went wrong."});});'
+    + 'if(fn==="saveDocketLink")run[fn](v);else run[fn]();}</script>';
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(html).setWidth(460).setHeight(320), 'Docket link');
+}
+/** Stores the address and key from a connection code (address, #, key). Returns { ok, message, linked }; never the address or key. */
+function saveDocketLink(code) {
+  var t = s_(code), at = t.indexOf('#'), url = at < 0 ? '' : t.slice(0, at).trim(), key = at < 0 ? '' : t.slice(at + 1).trim();
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]{10,200}\/exec$/.test(url) || !/^[A-Za-z0-9]{16,128}$/.test(key)) return { ok: false, message: 'That is not a Docket connection code.', linked: docketLinked_() };
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty('DOCKET_URL', url); props.setProperty('DOCKET_KEY', key);
+  ['DOCKET_CODES', 'DOCKET_SEEN', 'DOCKET_STATE'].forEach(function (k) { props.deleteProperty(k); });
+  docketStatus_('linked');
+  return { ok: true, message: 'Saved. Use Test to check it.', linked: true };
+}
+/** Names of the two study items, read straight from the settings tab by label. */
+function docketNames_() {
+  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(REMIND_T_.set), by = {};
+  if (sh) sh.getRange(1, 1, Math.max(1, Math.min(40, sh.getMaxRows())), 2).getValues().forEach(function (r) { var l = s_(r[0]).toLowerCase(); if (l && !(l in by)) by[l] = s_(r[1]); });
+  return { morning: by[remindLabel_('dMorning').toLowerCase()] || '', later: by[remindLabel_('dLater').toLowerCase()] || '' };
+}
+/** One read of Docket. Reports the version, whether the day and the Core list came back, and where each study item was found. No codes, no names. */
+function testDocketLink() {
+  if (!docketLinked_()) return { ok: false, message: 'Not linked.', linked: false };
+  var r = docketCall_({ kind: 'read' });
+  if (!r.ok) { docketStatus_(s_(r.problem)); return { ok: false, message: s_(r.problem) + '.', linked: true }; }
+  var n = docketNames_(), f = docketResolve_(r.data.settings, n.morning, n.later);
+  function where(x, name) { return !name ? 'no name set' : (x.code ? 'found in ' + x.list : 'not found'); }
+  var prev = !n.morning || !f.morning.code ? 'unknown' : (f.prev ? 'found' : (f.morning.list === 'core' ? 'none, the morning item is first' : 'none, the morning item is not in core'));
+  docketStatus_('linked');
+  return { ok: true, linked: true, message: 'Docket version ' + (docketClean_(r.data.version) || 'unknown') + '. Day came back: yes. Core list came back: yes. Morning item: ' + where(f.morning, n.morning)
+    + '. Item before it: ' + prev + '. Later item: ' + where(f.later, n.later) + '.' };
+}
+function clearDocketLink() {
+  var props = PropertiesService.getScriptProperties();
+  ['DOCKET_URL', 'DOCKET_KEY', 'DOCKET_CODES', 'DOCKET_SEEN', 'DOCKET_STATE'].forEach(function (k) { props.deleteProperty(k); });
+  docketStatus_('not linked');
+  return { ok: true, message: 'Removed.', linked: false };
 }

@@ -281,7 +281,7 @@ body.cbt .x-veil.x-hold{background:#DFE6E9}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.8.0';
+var VERSION = '1.9.0';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -1391,6 +1391,7 @@ function viewNotify() {
   else if (PU.sub === undefined) h.push('<p class="hint">Checking this device…</p>');
   else {
     h.push('<p>Notifications on this device: <b>' + (PU.sub ? 'On' : 'Off') + '</b></p>');
+    h.push('<p class="hint">Reminders come from the sheet at the times set there. The number on the icon is the sessions still owed today; it changes when a reminder arrives and when the app is open.</p>');
     h.push('<div class="actions">' + (PU.sub ? '<button class="btn" data-a="pushoff"' + dis + '>Turn off on this device</button>' : '<button class="btn primary" data-a="pushon"' + dis + '>Turn on</button>') + '</div>');
   }
   if (S.conn) h.push('<div class="actions"><button class="tbtn" data-a="pushtest"' + dis + '>Send test notification</button></div>');
@@ -1419,7 +1420,7 @@ function viewSettings() {
 }
 function render() {
   var root = document.getElementById('app'), h = [];
-  try { S.view = S.ready ? boardView() : null; if (S.ready) badgeApply(badgeCount(S.view)); } catch (e) { S.view = null; }
+  try { S.view = S.ready ? boardView() : null; if (S.ready) badgeApply(badgeCount(S.view)); } catch (e) { S.view = null; badgeApply(0); }
   if (S.ready && S.sess && S.sess.x && S.sess.ui === 'desk') {
     document.body.classList.add('cbt'); document.documentElement.classList.add('cbt'); root.className = '';
     var ex = viewExam(); if (S.sess) { root.innerHTML = ex; paintHl(); return; }
@@ -1953,9 +1954,32 @@ document.addEventListener('keydown', function (ev) {
 });
 window.addEventListener('online', function () { S.err = ''; sync(); });
 document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'visible') {
+    // The page puts its own icon number back over one a reminder set; no render, so text being typed stays.
+    BADGE.last = -1;
+    try { badgeApply(badgeCount(boardView())); } catch (e) { badgeApply(0); }
+  }
   if (document.visibilityState !== 'visible' || !S.conn) return;
   var stale = !S.local.lastPull || (Date.now() - Date.parse(S.local.lastPull.slice(0, 19).replace(' ', 'T') + '+08:00')) > 30 * 60000;
   if (pending() || stale) sync();
+});
+
+/* ---------- opening from a reminder ---------- */
+
+// A tapped reminder asks for a new session ('start') or the due reviews ('reviews'); a session already in progress carries on.
+function openFromNote(kind) {
+  if (!S.ready) { S.noteOpen = kind; return; }
+  if (S.demo) return;
+  BADGE.last = -1;
+  if (S.sess) { render(); return; }
+  S.tab = 'today';
+  if (!S.packs.length) { render(); return; }
+  if (kind === 'reviews' && dueReviews().length) begin('reviews');
+  else if (kind === 'reviews' || kind === 'start') begin('start');
+  else render();
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', function (ev) {
+  if (ev.data && ev.data.t === 'open') openFromNote(ev.data.open);
 });
 
 /* ---------- sample data (invented, for trying the app without a sheet) ---------- */
@@ -2038,6 +2062,11 @@ Promise.all([idb.get('packs'), idb.get('cheat'), idb.get('log'), idb.get('board'
   if (S.sess && (!S.sess.steps || !S.sess.steps.length)) S.sess = null;
   if (S.sess && !S.sess.x) Object.assign(S.sess, examStart(S.sess.steps, 'lesson'), { ui: examSkin() ? 'desk' : 'phone', max: S.sess.i });
   S.ready = true; render();
+  try {
+    var isDemo = /[?&]demo\b/.test(location.search), om = /[?&]open=(start|reviews)(?:&|$)/.exec(location.search);
+    if (om && !isDemo) { history.replaceState(null, '', location.pathname); openFromNote(om[1]); }
+    if (S.noteOpen != null) { var no = S.noteOpen; S.noteOpen = null; if (!isDemo) openFromNote(no); }
+  } catch (e) {}
   if (/[?&]demo\b/.test(location.search)) startDemo();
   else if (S.conn) sync();
 }).catch(function () { S.ready = true; render(); });
