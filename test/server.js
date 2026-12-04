@@ -17,6 +17,26 @@ env.seed('Lesson Log', [['Date', 'ID', 'Kind', 'Result', 'Lane', 'Note', 'Event 
 env.seed('Lesson Quizzes', [['Module ID', 'Topic', 'Module', 'Bank questions', 'Status', 'Last score %', 'Correct', 'Attempted on', 'Notes', 'Updated'], ['4.1', 'FSA', 'Module 1: Sample', 29, 'Ready', '', '', '', '', ''], ['4.2', 'FSA', 'Module 2: Sample', 35, 'Not started', '', '', '', '', '']]);
 env.seed('Lesson Cheat Sheet', [['ID', 'Group', 'Item', 'What to remember', 'Source'], ['4.1.1', 'G', 'Item 4.1.1', 'Fact', 's'], ['4.1.2', 'G', 'Item 4.1.2', 'Fact two', 's']]);
 env.ctx.setup();
+// Pace and curriculum fixtures, with dates relative to this server's start (sheet time is UTC+8) so the run does not depend on the calendar.
+const sheetDay = n => new Date(Date.now() + 8 * 3600000 + n * 86400000).toISOString().slice(0, 10);
+const paceSet = { 'Pace on': 'yes', 'Start date': sheetDay(-5), 'Later window finish by': sheetDay(60), 'Earlier window finish by': sheetDay(40), 'Earlier window decide by': sheetDay(20), 'Earlier window booked': 'no',
+  'Weight weekday': 2, 'Weight Saturday': 2, 'Weight Sunday': 2, 'Cure days': 2, 'Re-base weekday': 'Mon', 'Done statuses': 'Learned, Mastered' };
+const setRows = env.state.sheets['Pace Settings'].rows;
+Object.keys(paceSet).forEach(label => { const r = setRows.find(x => x[0] === label); r[1] = paceSet[label]; });
+env.set('Curriculum', 2, 2, 300); env.nameRange('CurrPacksLeft', 'Curriculum', 2, 2);
+[['Outcomes', 120], ['Modules', 40], ['Topics', 10], ['Packs built', 280], ['Outcomes with packs', 100], ['Packs done', 40], ['Estimate ratio (packs per outcome)', 1.1], ['Packs expected', 340], ['Packs left', 300],
+  ['Estimated share of expected', 0.25], ['Edition', 'Sample edition'], ['Unmapped pack IDs', ''], ['Done statuses', 'Learned, Mastered'], ['Unmapped progress IDs', 0]]
+  .forEach((r, i) => { env.set('Curriculum', i + 1, 17, r[0]); env.set('Curriculum', i + 1, 18, r[1]); });
+const rollHead = ['Level', 'ID', 'Volume', 'Topic', 'Name', '2027 status', '2027 class', 'Outcomes', 'Packs built', 'Packs expected', 'Packs done', 'Packs left', 'Done %', 'Estimated share'];
+const rollRows = [rollHead];
+'ABCDEFGHIJ'.split('').forEach((L, i) => {
+  const n = i + 1;
+  rollRows.push(['Topic', 'V' + n, 'Vol ' + n, 'Topic ' + L, 'Topic ' + L, 'Invented note for Topic ' + L, 'Core', 40, 30, 34, 4, 30, 0.12, 0.25]);
+  for (let m = 1; m <= 2; m++) rollRows.push(['Module', n + '.' + m, 'Vol ' + n, 'Topic ' + L, 'Module ' + L + m, '', 'Core', 20, 15, 17, 2, 15, 0.12, 0.25]);
+  if (n === 4) rollRows.push(['Module', '4.10', 'Vol 4', 'Topic D', 'Module D10', '', 'Core', 5, 4, 5, 0, 5, 0, 0]);
+});
+env.state.sheets['Curriculum Rollup'] = { name: 'Curriculum Rollup', rows: [], max: 50, frozen: 0 };
+env.seed('Curriculum Rollup', rollRows);
 fs.writeFileSync(path.join(__dirname, 'key.txt'), env.state.props.KEY);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2' };
 http.createServer((req, res) => {

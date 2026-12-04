@@ -1029,8 +1029,333 @@ test('pace: the added code uses none of the services Apps Script lacks, and no r
   assert.deepStrictEqual(block.match(/\b(let|const|class)\s|=>|`|[A-Za-z0-9_)\]]\s*\*\*\s*[A-Za-z0-9_(]|\?\.|\?\?|\.\.\./g), null);
 });
 
-test('the version is 1.2.0', () => {
-  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.2.0');
+/* ---- app screens: the board action ---- */
+
+const ROLL_HEAD = ['Level', 'ID', 'Volume', 'Topic', 'Name', '2027 status', '2027 class', 'Outcomes', 'Packs built', 'Packs expected', 'Packs done', 'Packs left', 'Done %', 'Estimated share'];
+const LETTERS = 'ABCDEFGHIJ'.split('');
+// Seeds Curriculum Rollup (Topic A..J, each followed by its modules), the totals block Q1:R15 and statement text in A2:O3 that must never be sent.
+function curriculumWorld(env, o) {
+  o = Object.assign({ head: ROLL_HEAD, pct: () => 0.5, est: () => 0.4, perTopic: 2, noteLen: 0, nameLen: 0, topics: 10, totals: true }, o || {});
+  const long = (t, n) => (n ? (t + ' ').repeat(Math.ceil(n / (t.length + 1))).slice(0, n) : t);
+  const rec = [];
+  LETTERS.slice(0, o.topics).forEach((L, i) => {
+    const n = i + 1;
+    rec.push({ 'Level': 'Topic', 'ID': 'V' + n, 'Volume': 'Vol ' + n, 'Topic': 'Topic ' + L, 'Name': long('Topic ' + L, o.nameLen), '2027 status': long('Note for Topic ' + L, o.noteLen), '2027 class': 'Core', 'Outcomes': 10, 'Packs built': 8, 'Packs expected': 6, 'Packs done': 3, 'Packs left': 3, 'Done %': o.pct(i), 'Estimated share': o.est(i) });
+    for (let m = 1; m <= o.perTopic; m++) rec.push({ 'Level': 'Module', 'ID': n + '.' + m, 'Volume': 'Vol ' + n, 'Topic': 'Topic ' + L, 'Name': long('Module ' + L + m, o.nameLen), '2027 status': 'Module note', '2027 class': 'Core', 'Outcomes': 5, 'Packs built': 4, 'Packs expected': 3, 'Packs done': 1, 'Packs left': 2, 'Done %': o.pct(i), 'Estimated share': o.est(i) });
+    if (n === 4) rec.push({ 'Level': 'Module', 'ID': '4.10', 'Volume': 'Vol 4', 'Topic': 'Topic D', 'Name': 'Module D10', '2027 status': '', '2027 class': 'Core', 'Outcomes': 2, 'Packs built': 2, 'Packs expected': 2, 'Packs done': 0, 'Packs left': 2, 'Done %': 0, 'Estimated share': 0 });
+  });
+  rec.splice(2, 0, { 'Level': 'Note', 'ID': 'x', 'Packs expected': 99 }, { 'Level': 'Module', 'ID': '', 'Packs expected': 98 });
+  const rows = [o.head].concat(rec.map(r => o.head.map(h => { const k = Object.keys(r).find(x => x.toLowerCase() === h.trim().replace(/\s+/g, ' ').toLowerCase()); return k ? r[k] : 'x'; })));
+  env.state.sheets['Curriculum Rollup'] = { name: 'Curriculum Rollup', rows: [], max: 50, frozen: 0 };
+  env.seed('Curriculum Rollup', rows);
+  if (o.totals) {
+    [['Outcomes', 120], ['Modules', 30], ['Topics', 10], ['Packs built', 90], ['Outcomes with packs', 80], ['Packs done', 33], ['Estimate ratio (packs per outcome)', 1.25], ['Packs expected', 150], ['Packs left', 117],
+      ['Estimated share of expected', 0.22], ['Edition', 'Edition label that is much longer than forty characters in all'], ['Unmapped pack IDs', 'Z9.9.9, Z9.9.8'], ['Done statuses', 'Learned, Mastered'], ['Unmapped progress IDs', 3], ['Private figure', 999]]
+      .forEach((r, i) => { env.set('Curriculum', i + 1, 17, r[0]); env.set('Curriculum', i + 1, 18, r[1]); });
+  }
+  env.set('Curriculum', 2, 1, 'SENTINEL-OUTCOME statement one'); env.set('Curriculum', 3, 5, 'SENTINEL-OUTCOME statement two'); env.set('Curriculum', 3, 15, 'SENTINEL-OUTCOME statement three');
+  return env;
+}
+const boardOf = (env, extra) => env.post(Object.assign({ action: 'board' }, extra || {}));
+const topicsOf = r => r.data.curriculum.rows.filter(x => x.level === 'Topic');
+const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10);
+
+test('board: one call returns pace, settings, done statuses, marks and curriculum; nothing is written without refresh', () => {
+  const env = paceWorld();
+  env.ctx.paceRun_();
+  curriculumWorld(env);
+  const flushes = env.state.flushes;
+  env.resetCalls();
+  const r = boardOf(env);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(env.state.calls.writes, 0, 'zero writes');
+  assert.strictEqual(env.state.flushes, flushes);
+  assert.deepStrictEqual(Object.keys(r.data).sort(), ['curriculum', 'doneStatuses', 'marks', 'notes', 'now', 'pace', 'refreshed', 'settings', 'today', 'tz', 'version']);
+  assert.strictEqual(r.data.version, '1.3.0');
+  assert.strictEqual(typeof r.data.tz, 'string');
+  assert.strictEqual(r.data.tz, env.state.sheetTz || env.state.tz, 'the spreadsheet time zone');
+  assert.strictEqual(r.data.today, '2031-03-11');
+  assert.strictEqual(r.data.refreshed, false);
+  assert.ok(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(r.data.now));
+  assert.deepStrictEqual(r.data.pace, Object.assign(plain(env.ctx.paceBlock_()), { sessionsToday: 0 }));
+  assert.strictEqual(r.data.pace.status, 'ok');
+  assert.deepStrictEqual(r.data.settings, { on: true, start: '2031-03-03', laterBy: '2031-03-30', laterOpens: '2031-03-31', earlierBy: '2031-03-23', earlierOpens: '2031-03-24', decideBy: '2031-03-31', booked: false });
+  assert.deepStrictEqual(r.data.doneStatuses, ['learned', 'mastered']);
+  assert.ok(r.data.marks.length > 0);
+  assert.deepStrictEqual(Object.keys(r.data.marks[0]), ['date', 'kind', 'line', 'p', 'pi', 'finish', 'before', 'after', 'rateBefore', 'rateAfter', 'snapped', 'note']);
+  assert.deepStrictEqual(Object.keys(r.data.curriculum), ['rows', 'totals']);
+  assert.strictEqual(r.data.curriculum.rows.length, 31);
+  assert.strictEqual(topicsOf(r).length, 10);
+  assert.deepStrictEqual(r.data.curriculum.rows[0], { level: 'Topic', id: 'V1', vol: 'Vol 1', topic: 'Topic A', name: 'Topic A', cls: 'Core', note: 'Note for Topic A', outcomes: 10, built: 8, expected: 6, done: 3, left: 3, pct: 0.5, est: 0.4 });
+  assert.deepStrictEqual(r.data.notes, { pace: '', settings: '', marks: '', curriculum: '', totals: '' });
+});
+
+test('board: refresh runs the ledger first and only then', () => {
+  const env = paceWorld();
+  curriculumWorld(env);
+  const a = boardOf(env);
+  assert.strictEqual(env.rows('Pace Days').length, 1, 'no refresh, no ledger');
+  assert.strictEqual(a.data.pace.status, '');
+  const sheets = Object.keys(env.state.sheets).sort();
+  const b = boardOf(env, { refresh: true });
+  assert.strictEqual(b.data.refreshed, true);
+  assert.strictEqual(env.rows('Pace Days').length, 10, 'Pace Days fills from empty');
+  assert.strictEqual(b.data.pace.status, 'ok');
+  assert.strictEqual(b.data.pace.owedToday, 3);
+  assert.ok(b.data.marks.length > 0);
+  assert.deepStrictEqual(Object.keys(env.state.sheets).sort(), sheets, 'no new tab');
+  const days = JSON.stringify(env.rows('Pace Days'));
+  const c = boardOf(env, { refresh: true });
+  assert.strictEqual(JSON.stringify(env.rows('Pace Days')), days, 'a second refresh changes no day row');
+  assert.strictEqual(c.data.pace.owedToday, 3);
+  assert.strictEqual(boardOf(env, { refresh: 'yes' }).data.refreshed, false, 'only true counts');
+  // a ledger error does not break the call
+  delete env.state.sheets['Pace Marks'];
+  const d = boardOf(env, { refresh: true });
+  assert.strictEqual(d.ok, true);
+  assert.ok(/^Missing tab: Pace Marks/.test(d.data.notes.marks));
+  assert.ok(/^error: Missing tab: Pace Marks/.test(env.rows('Pace Now')[1][1]));
+});
+
+test('board: sessionsToday comes from today\'s Pace Days row, else null', () => {
+  const env = paceWorld();
+  assert.strictEqual(boardOf(env).data.pace.sessionsToday, null, 'no rows yet');
+  env.ctx.paceRun_();
+  assert.strictEqual(boardOf(env).data.pace.sessionsToday, 0);
+  const days = env.state.sheets['Pace Days'];
+  const last = days.rows.length - 1;
+  assert.strictEqual(days.rows[last][0], '2031-03-11');
+  days.rows[last][3] = 5;
+  assert.strictEqual(boardOf(env).data.pace.sessionsToday, 5);
+  days.rows[last][0] = asDate('2031-03-11');
+  assert.strictEqual(boardOf(env).data.pace.sessionsToday, 5, 'a date cell reads the same');
+  days.rows[last][0] = '2031-03-10';
+  assert.strictEqual(boardOf(env).data.pace.sessionsToday, null, 'the last row is not today');
+  days.rows[last][0] = '2031-03-11'; days.rows[last][3] = '';
+  assert.strictEqual(boardOf(env).data.pace.sessionsToday, null, 'a blank count');
+  delete env.state.sheets['Pace Days'];
+  const gone = boardOf(env);
+  assert.strictEqual(gone.ok, true);
+  assert.strictEqual(gone.data.pace.sessionsToday, null);
+  assert.strictEqual(gone.data.pace.status, 'ok');
+});
+
+test('board: rollup columns are found by header name in any order, with unknown columns, and optional ones may be missing', () => {
+  const env = paceWorld();
+  const shuffled = ['Mystery', ' Packs   Expected ', 'Done %', 'Name', 'ID', 'Extra', 'Level', 'Packs Done', '2027 Class', 'Topic', 'Estimated Share', 'Outcomes'];
+  curriculumWorld(env, { head: shuffled, perTopic: 1, pct: i => (i === 0 ? 42 : (i === 1 ? 0.42 : (i === 2 ? '42%' : 0.5))), est: () => '40%' });
+  let r = boardOf(env);
+  assert.strictEqual(r.ok, true);
+  const t = topicsOf(r);
+  assert.deepStrictEqual(t.slice(0, 4).map(x => x.pct), [0.42, 0.42, 0.42, 0.5]);
+  assert.strictEqual(t[0].est, 0.4);
+  assert.strictEqual(t[0].expected, 6);
+  assert.strictEqual(t[0].done, 3);
+  assert.strictEqual(t[0].name, 'Topic A');
+  assert.strictEqual(t[0].cls, 'Core');
+  assert.strictEqual(t[0].vol, '', 'no Volume column');
+  assert.strictEqual(t[0].note, '');
+  assert.strictEqual(t[0].built, null);
+  assert.strictEqual(t[0].left, null);
+  assert.ok(r.data.curriculum.rows.some(x => x.id === '4.10' && x.level === 'Module'), '4.10 stays 4.10');
+  assert.ok(!r.data.curriculum.rows.some(x => x.id === '4.1' && x.name === 'Module D10'));
+  assert.ok(r.data.curriculum.rows.every(x => x.level === 'Topic' || x.level === 'Module') && r.data.curriculum.rows.every(x => x.id));
+  // only the topic column, in lower case, and levels in any case
+  const low = paceWorld();
+  curriculumWorld(low, { head: ['level', 'id', 'topic', 'packs expected', 'packs done'] });
+  low.state.sheets['Curriculum Rollup'].rows[1][0] = 'TOPIC';
+  r = boardOf(low);
+  assert.strictEqual(r.data.curriculum.rows[0].level, 'Topic');
+  assert.strictEqual(r.data.curriculum.rows[0].topic, 'Topic A');
+  assert.strictEqual(r.data.curriculum.rows[0].name, '');
+  assert.strictEqual(r.data.curriculum.rows[0].pct, null);
+});
+
+test('board: missing rollup columns, tab or totals block give a note and never fail', () => {
+  const miss = paceWorld();
+  curriculumWorld(miss, { head: ROLL_HEAD.filter(h => h !== 'Packs Done' && h !== 'Packs done' && h !== 'ID') });
+  let r = boardOf(miss);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.data.curriculum, null);
+  assert.strictEqual(r.data.notes.curriculum, 'Curriculum Rollup is missing columns: id, packs done');
+  assert.strictEqual(r.data.pace.status, '');
+  const names = paceWorld();
+  curriculumWorld(names, { head: ROLL_HEAD.filter(h => h !== 'Name' && h !== 'Topic') });
+  assert.strictEqual(boardOf(names).data.notes.curriculum, 'Curriculum Rollup is missing columns: name or topic');
+  const noTab = paceWorld();
+  curriculumWorld(noTab);
+  delete noTab.state.sheets['Curriculum Rollup'];
+  r = boardOf(noTab);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.data.curriculum, null);
+  assert.strictEqual(r.data.notes.curriculum, 'Missing tab: Curriculum Rollup');
+  assert.deepStrictEqual(r.data.doneStatuses, ['learned', 'mastered']);
+  const noTotals = paceWorld();
+  curriculumWorld(noTotals, { totals: false });
+  r = boardOf(noTotals);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.data.curriculum.rows.length, 31);
+  assert.strictEqual(r.data.curriculum.totals, null);
+  assert.ok(/^Curriculum totals were not found/.test(r.data.notes.totals), r.data.notes.totals);
+  assert.strictEqual(r.data.notes.curriculum, '');
+  const noCur = paceWorld();
+  curriculumWorld(noCur);
+  delete noCur.state.sheets['Curriculum'];
+  r = boardOf(noCur);
+  assert.strictEqual(r.data.curriculum.totals, null);
+  assert.strictEqual(r.data.notes.totals, 'Missing tab: Curriculum');
+  // every other part stands alone too
+  const bare = paceWorld();
+  ['Pace Now', 'Pace Marks', 'Pace Settings'].forEach(n => { delete bare.state.sheets[n]; });
+  r = boardOf(bare);
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual([r.data.pace, r.data.settings, r.data.marks, r.data.doneStatuses], [null, null, [], []]);
+  assert.deepStrictEqual([r.data.notes.pace, r.data.notes.settings, r.data.notes.marks], ['Missing tab: Pace Now', 'Missing tab: Pace Settings', 'Missing tab: Pace Marks']);
+});
+
+test('board: totals come only from whitelisted labels; outcome statements are never sent', () => {
+  const env = paceWorld();
+  curriculumWorld(env);
+  const r = boardOf(env);
+  assert.deepStrictEqual(r.data.curriculum.totals, { outcomes: 120, modules: 30, topics: 10, packsBuilt: 90, outcomesWithPacks: 80, packsDone: 33, ratio: 1.25, packsExpected: 150, packsLeft: 117,
+    estShare: 0.22, edition: 'Edition label that is much longer than f', unmappedPacks: 2, unmappedProgress: 3 });
+  const text = JSON.stringify(r.data);
+  assert.ok(!text.includes('SENTINEL-OUTCOME'), 'statements stay in the sheet');
+  assert.ok(!text.includes('Private figure') && !text.includes('999'));
+  // Packs left falls back to the named range; counts come from numbers, lists, none and blanks
+  const fb = paceWorld({ packs: 40 });
+  curriculumWorld(fb);
+  fb.state.sheets['Curriculum'].rows[8][16] = 'Something else';
+  fb.state.sheets['Curriculum'].rows[11][17] = 'none';
+  fb.state.sheets['Curriculum'].rows[13][17] = '';
+  const t = boardOf(fb).data.curriculum.totals;
+  assert.strictEqual(t.packsLeft, 40);
+  assert.deepStrictEqual([t.unmappedPacks, t.unmappedProgress], [0, 0]);
+  assert.strictEqual(t.packsExpected, 150);
+  fb.state.sheets['Curriculum'].rows[11][17] = 'Z1.1.1 Z1.1.2,Z1.1.3';
+  fb.state.sheets['Curriculum'].rows[13][17] = '0';
+  const u = boardOf(fb).data.curriculum.totals;
+  assert.deepStrictEqual([u.unmappedPacks, u.unmappedProgress], [3, 0]);
+});
+
+test('board: at most 60 marks, each line keeps its anchor, weekly ones dropped first, ascending', () => {
+  const env = paceWorld();
+  const head = env.state.sheets['Pace Marks'].rows[0];
+  const row = (date, kind, note) => [date, kind, 'later', 40, 40, '2031-03-30', 3, 4, 1.5, 2, 0, note || '', '2031-03-11 12:00:00'];
+  const rows = [head];
+  for (let i = 0; i < 50; i++) rows.push(row(addDays('2031-04-01', i), i % 5 === 0 ? 'quiz' : 'snap', i === 7 ? 'n'.repeat(200) : ''));
+  for (let i = 0; i < 30; i++) rows.push(row(addDays('2031-02-01', i * 3), 'weekly'));
+  env.state.sheets['Pace Marks'].rows = rows;
+  const r = boardOf(env);
+  const marks = r.data.marks;
+  assert.strictEqual(marks.length, 60);
+  assert.strictEqual(marks.filter(m => m.kind === 'weekly').length, 10);
+  assert.strictEqual(marks.filter(m => m.kind !== 'weekly').length, 50);
+  const weeklyKept = rows.slice(51).slice(20).map(x => x[0]);
+  assert.deepStrictEqual(marks.filter(m => m.kind === 'weekly').map(m => m.date), weeklyKept, 'the newest weekly marks');
+  assert.deepStrictEqual(marks.map(m => m.date), marks.map(m => m.date).slice().sort());
+  assert.strictEqual(marks.find(m => m.date === addDays('2031-04-01', 7)).note.length, 80);
+  // 50 or fewer rows of all kinds are all sent; more than 60 non-weekly keep the newest 60
+  env.state.sheets['Pace Marks'].rows = [head].concat(Array.from({ length: 70 }, (_, i) => row(addDays('2031-02-01', i), i < 5 ? 'weekly' : 'dates')));
+  const m2 = boardOf(env).data.marks;
+  assert.strictEqual(m2.length, 60);
+  assert.strictEqual(m2[0].date, addDays('2031-02-01', 10));
+  assert.ok(m2.every(m => m.kind === 'dates'));
+  // 70 newer quiz marks never push out the one old start mark or the one weekly mark: each line keeps its anchor
+  const qrow = (date, kind, line) => [date, kind, line, 40, 40, '2031-03-30', 3, 4, 1.5, 2, 0, '', '2031-03-11 12:00:00'];
+  env.state.sheets['Pace Marks'].rows = [head, qrow('2031-01-05', 'start', 'min'), qrow('2031-01-06', 'weekly', 'target')]
+    .concat(Array.from({ length: 70 }, (_, i) => qrow(addDays('2031-02-01', i), 'quiz', '-')));
+  const m3 = boardOf(env).data.marks;
+  assert.strictEqual(m3.length, 60);
+  assert.ok(m3.some(m => m.kind === 'start' && m.line === 'min'), 'the old start mark is kept');
+  assert.ok(m3.some(m => m.kind === 'weekly' && m.line === 'target'), 'the old weekly mark is kept');
+  assert.strictEqual(m3.filter(m => m.kind === 'quiz').length, 58, 'the newest quiz marks fill the rest');
+  assert.deepStrictEqual(m3.map(m => m.date), m3.map(m => m.date).slice().sort());
+  env.state.sheets['Pace Marks'].rows = [head].concat(rows.slice(1, 11));
+  assert.strictEqual(boardOf(env).data.marks.length, 10);
+});
+
+test('board: stays under the cap with 300 long rows and 200 marks; Pace Days is never sent', () => {
+  const env = paceWorld();
+  env.ctx.paceRun_();
+  env.state.sheets['Pace Days'].rows.forEach((r, i) => { if (i > 0) r[13] = 'PACE-DAYS-SENTINEL'; });
+  curriculumWorld(env, { perTopic: 29, topics: 10, nameLen: 400, noteLen: 2000 });
+  const head = env.state.sheets['Pace Marks'].rows[0];
+  env.state.sheets['Pace Marks'].rows = [head].concat(Array.from({ length: 200 }, (_, i) => [addDays('2030-01-01', i), i % 3 ? 'snap' : 'weekly', 'later', 40, 40, '2031-03-30', 3, 4, 1.5, 2, 0, 'x'.repeat(300), '2031-03-11 12:00:00']));
+  const r = boardOf(env);
+  const text = JSON.stringify(r.data);
+  assert.ok(text.length < 350000, String(text.length));
+  assert.ok(!text.includes('PACE-DAYS-SENTINEL'));
+  assert.strictEqual(r.data.curriculum.rows.length, 300 - 2, '300 sheet rows were read, and the two junk rows are skipped');
+  assert.ok(r.data.curriculum.rows.every(x => x.name.length <= 120 && x.topic.length <= 80 && x.vol.length <= 40 && x.cls.length <= 30 && x.note.length <= 600));
+  assert.ok(r.data.curriculum.rows.some(x => x.level === 'Topic' && x.note.length === 600));
+  assert.strictEqual(r.data.marks.length, 60);
+  assert.ok(r.data.marks.every(m => m.note.length <= 80));
+  // the guard: notes go first, then module rows, then marks down to 20
+  env.ctx.BOARD_MAX_ = text.length - 1;
+  const a = boardOf(env);
+  assert.ok(a.data.curriculum.rows.every(x => x.note === ''));
+  assert.ok(a.data.curriculum.rows.some(x => x.level === 'Module'));
+  assert.strictEqual(a.data.marks.length, 60);
+  const lenA = JSON.stringify(a.data).length;
+  assert.ok(lenA < text.length);
+  env.ctx.BOARD_MAX_ = lenA - 1;
+  const b = boardOf(env);
+  assert.ok(b.data.curriculum.rows.length > 0 && b.data.curriculum.rows.every(x => x.level === 'Topic'));
+  assert.strictEqual(b.data.marks.length, 60);
+  env.ctx.BOARD_MAX_ = JSON.stringify(b.data).length - 1;
+  const c = boardOf(env);
+  assert.strictEqual(c.data.marks.length, 20);
+  assert.deepStrictEqual(c.data.marks.map(m => m.date), r.data.marks.slice(-20).map(m => m.date));
+  assert.ok(c.data.notes.curriculum.length > 0);
+});
+
+test('board: Pace Settings dates come from text or date cells; each window opens the day after its finish-by date', () => {
+  [paceWorld(), paceWorld({ dates: 'objects' })].forEach(env => {
+    const s = boardOf(env).data.settings;
+    assert.deepStrictEqual([s.start, s.laterBy, s.laterOpens, s.earlierBy, s.earlierOpens, s.decideBy], ['2031-03-03', '2031-03-30', '2031-03-31', '2031-03-23', '2031-03-24', '2031-03-31']);
+  });
+  const month = paceWorld({ set: Object.assign({}, BASE_SET, { 'Later window finish by': '2031-02-28', 'Earlier window booked': 'Yes' }) });
+  const m = boardOf(month).data.settings;
+  assert.strictEqual(m.laterOpens, '2031-03-01');
+  assert.strictEqual(m.booked, true);
+  const blank = paceWorld({ set: Object.assign({}, BASE_SET, { 'Later window finish by': '', 'Earlier window booked': '', 'Pace on': '' }) });
+  const b = boardOf(blank).data.settings;
+  assert.deepStrictEqual([b.laterBy, b.laterOpens, b.booked, b.on], [null, null, null, false]);
+  assert.strictEqual(boardOf(blank).data.pace.status, '');
+  assert.ok(!('w' in b) && !('cure' in b) && !('done' in b), 'weights and cure days are not sent');
+});
+
+test('board: a wrong key is refused, no trigger is made, and setup adds no rows to the pace tabs', () => {
+  const env = paceWorld();
+  curriculumWorld(env);
+  const wrong = JSON.parse(env.ctx.doPost({ postData: { contents: JSON.stringify({ key: 'nope', action: 'board', refresh: true }) } }).text);
+  assert.deepStrictEqual([wrong.ok, wrong.auth, wrong.data], [false, true, undefined]);
+  assert.strictEqual(env.rows('Pace Days').length, 1, 'a refused call ran nothing');
+  boardOf(env, { refresh: true });
+  boardOf(env);
+  assert.strictEqual(env.state.triggers.length, 0);
+  const sets = env.rows('Pace Settings').length, now = env.rows('Pace Now').length;
+  env.ctx.setup();
+  assert.strictEqual(env.rows('Pace Settings').length, sets);
+  assert.strictEqual(env.rows('Pace Now').length, now);
+  assert.strictEqual(env.state.triggers.length, 0);
+  const old = fresh();
+  assert.strictEqual(old.post({ action: 'nothing' }).error, 'Unknown action');
+});
+
+test('board: the added code uses none of the services Apps Script lacks, and only ES5 syntax', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
+  const block = src.slice(src.indexOf('/* ---------- app screens: board ---------- */'), src.indexOf('/* ---------- web app ---------- */'));
+  assert.ok(block.length > 4000);
+  assert.deepStrictEqual(block.match(/\b(URL|TextEncoder|TextDecoder|crypto|Buffer|atob|btoa|fetch|setTimeout|setInterval|Math\.random|BigInt)\b/g), null);
+  assert.deepStrictEqual(block.match(/\b(let|const|class)\s|=>|`|[A-Za-z0-9_)\]]\s*\*\*\s*[A-Za-z0-9_(]|\?\.|\?\?|\.\.\.|\b[0-9]+n\b/g), null);
+  assert.deepStrictEqual(block.match(/\b(ScriptApp|UrlFetchApp|newTrigger)\b/g), null);
+  assert.ok(src.indexOf('/* ---------- pace ledger ---------- */') < src.indexOf('/* ---------- app screens: board ---------- */'));
+});
+
+test('the version is 1.3.0', () => {
+  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.3.0');
 });
 test('Code.gs holds only syntax the Apps Script editor parses (no BigInt literals, arrows, backticks, let/const/class)', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');

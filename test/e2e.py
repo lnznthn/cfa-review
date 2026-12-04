@@ -1,6 +1,6 @@
 # End-to-end run of the app in Chrome against test/server.js (the real sheet script on in-memory sheets).
 # Start the server first: node test/server.js
-import base64, json, os, re, subprocess, sys, urllib.request
+import base64, json, math, os, re, subprocess, sys, urllib.request
 from playwright.sync_api import sync_playwright
 KEY = open('key.txt').read().strip()
 BASE = 'http://localhost:8099/'
@@ -18,6 +18,17 @@ def fresh_keys():
     except ImportError:
         out = subprocess.check_output(['node', '-e', "const c=require('crypto');const e=c.createECDH('prime256v1');e.generateKeys();const u=b=>b.toString('base64url');console.log(u(e.getPublicKey())+' '+u(c.randomBytes(16)))"]).decode().split()
         return out[0], out[1]
+def now_of(d):
+    # Pace Now as {label: value}
+    return {r[0]: r[1] for r in rows(d, 'Pace Now')[1:]}
+def rnd(x): return int(math.floor(float(x) + 0.5))
+def gap_text(gap, line, owed):
+    g = rnd(gap)
+    if g >= 1: return '%d behind the %s line before today\'s %d.' % (g, line, owed) if owed > 0 else '%d behind the %s line.' % (g, line)
+    return '%d ahead of the %s line.' % (-g, line) if g <= -1 else 'On the %s line.' % line
+def last_badge(page):
+    v = page.evaluate('window.__badge')
+    return v[-1] if v else None
 def check(cond, msg):
     print(('ok  ' if cond else 'FAIL ') + msg)
     if not cond: fails.append(msg)
@@ -55,7 +66,15 @@ vm.runInContext(src, ctx);
 """
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--no-sandbox'])
-    ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2)
+    # The sheet's zone is UTC+8; the device takes the same zone so both sides agree on the day.
+    ctx = b.new_context(viewport={'width': 390, 'height': 844}, device_scale_factor=2, timezone_id='Asia/Singapore')
+    # Icon badge stubs: every call is recorded in window.__badge (a number, or 0 for a clear).
+    BADGE_JS = """
+      window.__badge = [];
+      navigator.setAppBadge = function (n) { window.__badge.push(n); return Promise.resolve(); };
+      navigator.clearAppBadge = function () { window.__badge.push(0); return Promise.resolve(); };
+    """
+    ctx.add_init_script(BADGE_JS)
     def relay(route):
         req = urllib.request.Request(BASE + 'exec', data=route.request.post_data.encode(), method='POST')
         body = urllib.request.urlopen(req).read()
@@ -72,10 +91,147 @@ with sync_playwright() as p:
     pg.click('nav >> text=Today')
     check(pg.is_visible('text=quiz is ready in the Practice tool (29 questions)'), 'quiz banner shows')
     check(pg.is_visible('.big >> text=4.1.2'), 'next lesson is the Lane A pointer')
+    # ---------- pace: the first sync fetched the board ----------
+    pg.wait_for_selector('section.pace .big', timeout=8000)
+    pn = now_of(dump()); owed0 = rnd(pn['Owed today']); behind0 = float(pn['Behind later line'])
+    shown = int(re.match(r'\d+', pg.inner_text('section.pace .big')).group(0))
+    check(pn['Status'] == 'ok' and owed0 > 0, 'the sheet ledger ran on the first sync with a number owed (%s, %s)' % (pn['Status'], owed0))
+    check(shown == owed0, 'today card number %d equals Pace Now Owed today %d' % (shown, owed0))
+    check(last_badge(pg) == owed0, 'icon badge set to the same number: %s' % pg.evaluate('window.__badge'))
+    check(pg.inner_text('nav .tabn') == str(owed0), 'Today tab pill shows the number')
+    check(pg.is_visible('text=' + gap_text(behind0 - owed0, 'minimum', owed0)), 'gap line on Today: ' + gap_text(behind0 - owed0, 'minimum', owed0))
+    check(pg.is_visible('text=Arrears:') and pg.is_visible('text=Streak'), 'arrears and streak show on Today')
+    pg.click('nav >> text=Progress')
+    g1 = rnd(behind0 - owed0)
+    want = 'Later window: ' + ('%d pack%s behind the minimum line.' % (g1, '' if g1 == 1 else 's') if g1 >= 1 else '%d pack%s ahead of the minimum line.' % (-g1, '' if g1 == -1 else 's') if g1 <= -1 else 'on the minimum line.')
+    check(pg.is_visible('text=' + want), 'Progress gap row: ' + want)
+    check(pg.is_visible("text=Not counting today's %d still to do." % owed0), "Progress row says today's %d still to do" % owed0)
+    check(pg.is_visible('svg.tl'), 'timeline svg renders')
+    check(pg.locator('svg.tl .win').count() == 2, 'both window markers drawn')
+    check(pg.locator('svg.tl [data-a=tlmark]').count() >= 1, 'at least one mark under the axis (%d)' % pg.locator('svg.tl [data-a=tlmark]').count())
+    tl_text = ' | '.join(pg.locator('svg.tl text').all_text_contents())
+    check('Earlier window' in tl_text and 'Later window' in tl_text and 'Expected' in tl_text, 'timeline labels present: ' + tl_text)
+    ticks = [x for x in pg.locator('svg.tl text').all_text_contents() if re.fullmatch(r'(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)( \d+)?', x)]
+    check(ticks and all(re.fullmatch(r'[A-Z][a-z]{2}', x) for x in ticks), 'month ticks are names only: %s' % ticks)
+    pg.locator('svg.tl [data-a=tlmark]').first.click(force=True)
+    check('select a mark' not in pg.inner_text('.tldet').lower(), 'tapping a mark shows its detail')
+    pg.screenshot(path='shots/pace-progress.png', full_page=True)
+    check(pg.locator('[data-a=ctopic]').count() == 10, 'ten topics listed')
+    pg.click('[data-a=ctopic] >> nth=0')
+    check(pg.locator('.mrow').count() == 2 and pg.is_visible('text=Module A1') and pg.is_visible('text=Module A2'), 'expanding Topic A lists its modules')
+    pg.click('[data-a=ctopic] >> nth=0')
+    check(pg.locator('.mrow').count() == 0, 'collapsing hides them')
+    # the device keeps the last figures: reload with the sheet unreachable
+    ctx.unroute('https://script.google.com/**'); ctx.route('https://script.google.com/**', lambda r: r.abort())
+    pg.reload(); pg.wait_for_selector('nav')
+    pg.click('nav >> text=Today')
+    check(pg.is_visible('section.pace .big') and int(re.match(r'\d+', pg.inner_text('section.pace .big')).group(0)) == owed0, 'Today card renders from the device copy with the sheet unreachable')
+    check(pg.is_visible('text=(sheet time)'), 'age line shows')
+    pg.click('nav >> text=Progress')
+    check(pg.is_visible('svg.tl') and pg.locator('[data-a=ctopic]').count() == 10 and pg.is_visible('text=Later window:'), 'Progress renders from the device copy')
+    # a day later than the figures: the number goes, the badge clears, the screen says why
+    pg.evaluate("S.board.data.pace.today = addDays(today(), -1); render();")
+    check(last_badge(pg) == 0, 'stale figures clear the icon badge')
+    pg.click('nav >> text=Today')
+    check(pg.is_visible('text=These figures are from') and pg.locator('section.pace .big').count() == 0 and pg.locator('nav .tabn').count() == 0, 'stale day says so and shows no number')
+    pg.click('nav >> text=Progress')
+    check(pg.is_visible('text=These figures are from') and pg.is_visible('text=Later window:') and pg.is_visible('svg.tl'), 'stale day still shows the Progress rows and timeline with its date line')
+    pg.click('nav >> text=Today')
+    ctx.unroute('https://script.google.com/**'); ctx.route('https://script.google.com/**', relay)
+    pg.reload(); pg.wait_for_selector('text=Synced', timeout=10000); pg.wait_for_selector('section.pace .big', timeout=8000)
+    check(last_badge(pg) == owed0, 'fresh figures bring the badge back')
+    # paceView on its own
+    UNIT = """() => {
+      var t = '2031-03-11', P = function (o) { return Object.assign({ status: 'ok', today: t, minToday: 3, owedToday: 3, targetToday: null, behindLater: 5, pile: [] }, o); };
+      var B = function (p, ds) { return { data: { pace: p, doneStatuses: ds || ['learned', 'mastered'], notes: {} }, fetchedAt: Date.now() }; };
+      var L = function (n, st) { var o = {}; for (var i = 0; i < n; i++) o['x' + i] = { learnedOn: t, status: st || 'Learned' }; return { progress: o, quizzes: [] }; };
+      var a = paceView(B(P({ sessionsToday: 0 })), L(0), [], t);
+      var b = paceView(B(P({ sessionsToday: 3, minToday: 3, owedToday: 0, behindLater: 1 })), L(5), [], t);
+      var c = paceView(B(P({ sessionsToday: null, minToday: 5, owedToday: 2 })), L(0), [], t);
+      var c2 = paceView(B(P({ sessionsToday: null, minToday: 5, owedToday: 2 })), L(4), [], t);
+      var pile = [{ opened: '2031-03-05', due: '2031-03-08', n: 2 }, { opened: '2031-03-02', due: '2031-03-06', n: 1 }];
+      var d1 = paceView(B(P({ sessionsToday: 0, minToday: 2, owedToday: 2, pile: pile, pileTotal: 3 })), L(3), [], t);
+      var d2 = paceView(B(P({ sessionsToday: 0, minToday: 2, owedToday: 2, pile: pile, pileTotal: 3 })), L(5), [], t);
+      var e = paceView(B(P({ sessionsToday: 0 }), ['mastered']), L(2, 'Learned'), [], t);
+      return { a: [a.gapLater, a.owed, fmtN(a.gapLater)], b: [b.gapLater, fmtN(b.gapLater), b.owed], c: [c.sToday, c.owed], c2: [c2.eff, c2.extra, c2.owed], d1: d1.pile.map(function (x) { return [x.opened, x.n]; }), d2: d2.pile.length, e: e.local, ok: a.state };
+    }"""
+    u = pg.evaluate(UNIT)
+    check(u['a'] == [2, 3, '2 behind'] and u['ok'] == 'ok', 'paceView: behind 5 with owed 3 gives gap 2: %s' % u['a'])
+    check(u['b'][1] == '1 ahead' and u['b'][0] == -1 and u['b'][2] == 0, 'paceView: sessions above the minimum read ahead: %s' % u['b'])
+    check(u['c'] == [3, 2] and u['c2'] == [4, 1, 1], 'paceView: null sessionsToday falls back to minimum minus owed: %s %s' % (u['c'], u['c2']))
+    check(u['d1'] == [['2031-03-05', 2]] and u['d2'] == 0, 'paceView: pile is paid oldest first: %s %s' % (u['d1'], u['d2']))
+    check(u['e'] == 0, 'paceView: only the sheet\'s done statuses count on this device')
+    UNIT2 = """() => {
+      var t = '2031-03-11', out = {};
+      var P = function (o) { return Object.assign({ status: 'ok', today: t, minToday: 3, owedToday: 3, targetToday: 4, targetOn: true, behindLater: 7, behindEarlier: 9, pile: [], sessionsToday: 0, streak: 4, streakAtRisk: false }, o); };
+      var mk = function (date, kind, line, extra) { return Object.assign({ date: date, kind: kind, line: line, p: 50, pi: 50, finish: '2031-05-01', before: 3, after: 3, rateBefore: 1, rateAfter: 1, snapped: '', note: '' }, extra || {}); };
+      var marks = [mk('2031-03-03', 'start', 'both', { before: '', after: 3 }), mk('2031-03-08', 'weekly', 'min'), mk('2031-03-08', 'weekly', 'target'), mk('2031-03-09', 'snap', 'both', { snapped: 1, before: 3, after: 4 }), mk('2031-03-10', 'quiz', '-'), mk('2031-03-10', 'dates', 'both'), mk('2031-03-10', 'weekly', 'min'), mk('2031-03-11', 'quiz', '-')];
+      var data = function (p, ms) { return { pace: p, doneStatuses: ['learned', 'mastered'], notes: {}, marks: ms || marks,
+        settings: { on: true, start: '2031-03-03', laterBy: '2031-05-01', laterOpens: '2031-05-02', earlierBy: '2031-04-15', earlierOpens: '2031-04-16', decideBy: '2031-03-31', booked: false },
+        curriculum: { rows: [], totals: { packsExpected: 100, packsDone: 40, packsLeft: 60, estShare: 0 } } }; };
+      var B = function (p, ms) { return { data: data(p, ms), fetchedAt: Date.now() }; };
+      var none = { progress: {}, quizzes: [] };
+      var L = function (n) { var o = {}; for (var i = 0; i < n; i++) o['x' + i] = { learnedOn: t, status: 'Learned' }; return { progress: o, quizzes: [] }; };
+      var box = document.createElement('div');
+      var draw = function (board, view, narrow) { var ser = seriesOf(none.progress, board.data.doneStatuses, 40, view.extra); box.innerHTML = timelineSvg(board, view, ser, narrow); return { ser: ser, svg: box.firstChild }; };
+      // 1: the polylines pass through the packs done now plus the gap shown in the rows
+      var b1 = B(P({})), v1 = paceView(b1, none, [], t), r1 = draw(b1, v1, true);
+      var yOf = function (v) { var yMax = 1.05 * 100; return Math.round((160 - v / yMax * (160 - 52)) * 10) / 10; };
+      var mid = function (cls) { var pl = r1.svg.querySelector('polyline.' + cls); return pl ? pl.getAttribute('points').split(' ').map(function (q) { return q.split(',').map(Number); }) : null; };
+      var tx = Number(r1.svg.querySelector('line.today').getAttribute('x1'));
+      var lm = mid('lmin'), lt = mid('ltgt');
+      out.g1 = [v1.gapLater, v1.gapEarlier];
+      out.min = lm && lm.length === 3 ? [lm[1][0] === tx, lm[1][1], yOf(r1.ser.end + v1.gapLater), yOf(40 + 7)] : lm;
+      out.tgt = lt && lt.length === 3 ? [lt[1][0] === tx, lt[1][1], yOf(r1.ser.end + v1.gapEarlier)] : lt;
+      out.end = lm ? [lm[2][1], yOf(100)] : null;
+      // 2: marks keep their own x, same-day marks merge, rows stack, hit zones are 24 wide
+      var gs = Array.prototype.slice.call(r1.svg.querySelectorAll('[data-a=tlmark]'));
+      out.nm = gs.length;
+      out.xs = gs.map(function (g) { var r = g.querySelector('rect.hit'); return Number(r.getAttribute('x')) + Number(r.getAttribute('width')) / 2; });
+      out.tx = tx; out.w = gs.map(function (g) { return Number(g.querySelector('rect.hit').getAttribute('width')); });
+      out.h = gs.map(function (g) { return Number(g.querySelector('rect.hit').getAttribute('height')); });
+      out.titles = gs.map(function (g) { return g.querySelector('title').textContent; });
+      out.vb = r1.svg.getAttribute('viewBox');
+      out.late = gs.length ? Math.max.apply(null, out.xs) <= tx + 0.06 : null;
+      // 3: a blank cell is not a zero
+      out.l3 = [markLine(marks[0], b1.data.settings), markLine(mk('2031-03-03', 'snap', 'both', { snapped: '', before: '', after: '' }), null), markLine(mk('2031-03-03', 'start', 'min', { before: 2, after: 5 }), null)];
+      // 4: no sessions count, owed 0: the day's count is the minimum, or what this device logged
+      var f1 = paceView(B(P({ sessionsToday: null, owedToday: 0, minToday: 3 })), none, [], t), f2 = paceView(B(P({ sessionsToday: null, owedToday: 0, minToday: 3 })), L(5), [], t), f3 = paceView(B(P({ sessionsToday: null, owedToday: 1, minToday: 3 })), none, [], t);
+      out.f = [f1.sToday, f1.owed, f2.sToday, f2.extra, f3.sToday, f3.owed];
+      // 9: nothing left on the plan: no gap rows
+      var dn = paceView(B(P({ status: 'done' })), none, [], t);
+      var dh = viewPaceProgress(dn, B(P({ status: 'done' })));
+      out.done = [dn.state, /Later window:|Earlier window:/.test(dh), /No packs left/.test(dh)];
+      // 11: figures from an earlier day still show the rows and the timeline
+      var sb = B(P({ today: '2031-03-10' })), sv = paceView(sb, none, [], t), sh = viewPaceProgress(sv, sb);
+      out.stale = [sv.state, badgeCount(sv), /These figures are from 10 Mar/.test(sh), /Later window:/.test(sh), /<svg class="tl"/.test(sh)];
+      // 12: streak lost reads the same with the keep-longest cells blank
+      var s1 = paceView(B(P({ streak: 0, longestStreak: null, keptThisMonth: null })), none, [], t), s2 = paceView(B(P({ streak: 0, longestStreak: null, keptThisMonth: null, streakAtRisk: true })), none, [], t);
+      out.streak = [s1.reset, /Streak lost: 0 days[.]/.test(streakLines(s1)), s2.reset];
+      // 10: a dropped target line still has its greyed window marker, with no day count
+      var ob = B(P({ targetOn: false }), marks.concat([mk('2031-03-11', 'target off', '-')])), ov = paceView(ob, none, [], t), r10 = draw(ob, ov, false);
+      var dim = r10.svg.querySelectorAll('line.win.dim'), dtx = Array.prototype.map.call(r10.svg.querySelectorAll('text.dim'), function (x) { return x.textContent; });
+      out.dim = [dim.length, dtx, r10.svg.querySelectorAll('polyline.ltgt').length];
+      return out;
+    }"""
+    u2 = pg.evaluate(UNIT2)
+    check(u2['g1'] == [4, 5] and u2['min'][0] is True and abs(u2['min'][1] - u2['min'][2]) < 0.11 and abs(u2['min'][1] - u2['min'][3]) > 0.5, 'timeline: minimum line passes through done + gap (not done + behind): %s' % u2['min'])
+    check(u2['tgt'][0] is True and abs(u2['tgt'][1] - u2['tgt'][2]) < 0.11, 'timeline: target line today point equals series end + gap: %s' % u2['tgt'])
+    check(abs(u2['end'][0] - u2['end'][1]) < 0.11, 'timeline: lines end at done + packs left: %s' % u2['end'])
+    check(u2['nm'] == 5 and u2['late'] and all(w == 24 for w in u2['w']) and all(h >= 24 for h in u2['h'][:1]), 'timeline: marks keep their dates (none past Today), same-day marks merge into %s groups, hit zones 24 wide: %s' % (u2['nm'], u2['xs']))
+    check(any('weekly' in x and 'minimum line' in x and 'target line' in x for x in u2['titles']), 'timeline: a merged group joins its descriptions: %s' % u2['titles'][1])
+    check(not any('0 →' in x for x in u2['l3'][:2]) and "that day's number 3." in u2['l3'][0] and '2 → 5' in u2['l3'][2], 'blank before/after cells give no "0 →": %s' % u2['l3'])
+    check(u2['f'] == [3, 0, 5, 0, 2, 1], 'paceView: sessionsToday null falls back to min - owed, else max(min, this device): %s' % u2['f'])
+    check(u2['done'] == ['done', False, True], 'done state hides the gap rows: %s' % u2['done'])
+    check(u2['stale'] == ['stale', None, True, True, True], 'stale state keeps the rows and timeline with its date line: %s' % u2['stale'])
+    check(u2['streak'] == [True, True, False], 'streak 0 with keep-longest blank reads as lost unless at risk: %s' % u2['streak'])
+    check(u2['dim'] == [1, ['Earlier window'], 0], 'dropped target line keeps a greyed earlier window marker with no figure: %s' % u2['dim'])
     pg.screenshot(path='shots/01-today.png', full_page=True)
     pg.click('text=Start')
     # Review of 4.1.1 (rc 1 -> Seq 8, answer is 'ABC'[8%3] = 'C'). Answer it wrong with A.
     check(pg.is_visible('text=4.1.1 · review'), 'review comes first')
+    NOPACE = lambda where: check(not re.search(r'behind|owed|arrears|streak', pg.inner_text('body').lower()), 'no pace words on the ' + where)
+    NOPACE('question screen')
     pg.click('.opt[data-l=A]'); pg.click('[data-a=xsubmit]')
     check(pg.is_visible('text=Not that one. The answer is C.'), 'wrong verdict names the answer')
     check(pg.is_visible('text=Why C is right for 4.1.1 seq 8.'), 'explanation shown on a miss')
@@ -100,6 +256,7 @@ with sync_playwright() as p:
     pg.click('.opt[data-l=B]'); pg.click('[data-a=xsubmit]')  # seq1 answer B
     pg.click('text=Next')
     check(pg.is_visible('text=Point two, with'), 'teach card renders')
+    NOPACE('teach card')
     pg.screenshot(path='shots/04-teach.png', full_page=True)
     pg.click('text=Questions')
     pg.click('.opt[data-l=C]'); pg.click('[data-a=xsubmit]')  # seq2 answer C (2%3=2 -> C) correct
@@ -118,6 +275,9 @@ with sync_playwright() as p:
     lg = rows(d, 'Lesson Log')
     check(len(lg) == 1 + 1 + 1 + 5 + 2, 'log rows appended once: %d' % len(lg))
     # Resume: teach card again, then seq 3..6 all correct; seq 5 flagged
+    badge_before = last_badge(pg)
+    check(badge_before is not None and badge_before > 0, 'badge before closing the lesson: %s' % badge_before)
+    ctx.unroute('https://script.google.com/**'); ctx.route('https://script.google.com/**', lambda r: r.abort())  # keep the close on this device only
     pg.click('text=Start')
     check(pg.is_visible('text=4.1.2 · teach card'), 'resume shows the teach card first')
     pg.click('text=Questions')
@@ -129,9 +289,17 @@ with sync_playwright() as p:
         pg.click('text=Next')
     check(pg.is_visible('text=5 of 5'), 'score counts answers from before the stop')
     check(pg.is_visible('text=Keep this: 4.1.2') or pg.is_visible('th >> text=Group'), 'cheat sheet after score')
+    NOPACE('close screen')
     pg.screenshot(path='shots/05-close.png', full_page=True)
     pg.click('text=Continue')
     check(pg.is_visible('text=Lesson saved. What next?'), 'what-next card')
+    NOPACE('what-next card')
+    check(last_badge(pg) == badge_before - 1, 'closing a lesson lowers the badge by one before sync: %s -> %s' % (badge_before, last_badge(pg)))
+    ctx.unroute('https://script.google.com/**'); ctx.route('https://script.google.com/**', relay)
+    pg.evaluate("window.dispatchEvent(new Event('online'))")
+    pg.wait_for_selector('text=Synced', timeout=10000)
+    pn = now_of(dump())
+    check(last_badge(pg) == badge_before - 1 and rnd(pn['Owed today']) == badge_before - 1, 'after sync the badge stays one lower and matches Pace Now: %s vs %s' % (last_badge(pg), pn['Owed today']))
     check(pg.is_visible('text=Another lesson') and pg.is_visible('text=Switch lane') and pg.is_visible('text=Done for today'), 'options listed')
     pg.screenshot(path='shots/06-next.png', full_page=True)
     pg.click('text=Another lesson')
@@ -279,6 +447,18 @@ with sync_playwright() as p:
     r = subprocess.run(['node', '-e', SW_CHECK, os.path.join('..', 'sw.js')], capture_output=True, text=True)
     print(r.stdout.strip(), r.stderr.strip())
     check(r.returncode == 0 and 'sw ok' in r.stdout, 'service worker push and click handlers behave')
+    # a badge call that throws, and one that rejects, never reach the page as errors
+    for how in ('throw', 'reject'):
+        cb = b.new_context(viewport={'width': 390, 'height': 844}, timezone_id='Asia/Singapore')
+        cb.route('https://script.google.com/**', relay)
+        cb.add_init_script("window.__n = 0; navigator.setAppBadge = function () { window.__n++; %s }; navigator.clearAppBadge = function () { window.__n++; %s };" % (
+            ("throw new Error('no badge');",) * 2 if how == 'throw' else ("return Promise.reject(new Error('no badge'));",) * 2))
+        cb.add_init_script("localStorage.setItem('cfa.conn', JSON.stringify({ url: 'https://script.google.com/macros/s/TEST/exec', key: %s }));" % json.dumps(KEY))
+        qb = cb.new_page(); berrs = []
+        qb.on('pageerror', lambda e: berrs.append(str(e)))
+        qb.goto(BASE); qb.wait_for_selector('section.pace .big', timeout=10000); qb.wait_for_timeout(300)
+        check(qb.evaluate('window.__n') >= 1 and not berrs, 'a badge call that does %ss causes no page error (%d calls): %s' % (how, qb.evaluate('window.__n'), berrs))
+        cb.close()
     check(not errs, 'no page errors: %s' % errs)
     b.close()
 print('%d failed' % len(fails))

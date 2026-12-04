@@ -70,6 +70,26 @@ label{display:block;margin-bottom:6px;font-size:13px;color:var(--muted)}
 input,textarea,select{width:100%;min-height:46px;padding:0 12px;border:1px solid var(--edge);border-radius:var(--r-sm);background:var(--field);font-size:16px}
 textarea{min-height:80px;padding:10px 12px;resize:vertical}
 .foot{padding:4px 2px 0;font-size:12px;line-height:1.5;color:var(--muted)}
+.tabn{display:inline-block;min-width:18px;margin-left:6px;padding:0 5px;border-radius:9px;background:var(--attn);color:var(--card);font-size:12px;font-weight:600;line-height:18px;text-align:center;vertical-align:1px}
+/* Today's number card */
+.pace .big.attn{color:var(--attn)}.pace .big.ok{color:var(--ok)}
+.pace .pdiv{border-top:1px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:4px}
+.pace .plist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:2px}
+/* Progress: timeline and curriculum */
+.tlw{margin:0 -6px}
+svg.tl{display:block;width:100%;height:auto}
+.tl text{font:11px var(--sans);fill:var(--muted);paint-order:stroke;stroke:var(--card);stroke-width:3px;stroke-linejoin:round}
+.tl .grid{stroke:var(--line);stroke-width:1}.tl .ax{stroke:var(--edge);stroke-width:1}
+.tl .exp{stroke:var(--edge);stroke-width:1.5;stroke-dasharray:2 3}
+.tl .ser{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round}
+.tl .lmin{fill:none;stroke:var(--text);stroke-width:1.5;stroke-linejoin:round}
+.tl .ltgt{fill:none;stroke:var(--muted);stroke-width:1.5;stroke-dasharray:6 4;stroke-linejoin:round}
+.tl .win.dim{opacity:.55}.tl text.dim{opacity:.7}.tl .today{stroke:var(--muted);stroke-width:1}.tl .win{stroke:var(--edge);stroke-width:1;stroke-dasharray:1 3}
+.tl .hit{fill:transparent}.tl g[data-a]{cursor:pointer}.tl g[data-a]:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tl .mk-snap{fill:var(--attn)}.tl .mk-dates{fill:var(--muted)}.tl .mk-quiz{fill:var(--accent)}.tl .mk-start{fill:var(--card);stroke:var(--text);stroke-width:1.5}
+.tl .mk-weekly,.tl .mk-off{fill:none;stroke:var(--muted);stroke-width:2}.tl .mk-sel{fill:none;stroke:var(--accent);stroke-width:1.5}
+.crow button.ttl{text-decoration:none;text-align:left;justify-content:flex-start}.crow{padding-bottom:4px}.crow .meta{white-space:normal;text-align:right}.mrow{padding-left:28px}.mrow .ttl{font-size:14px}
+.cbw{height:5px;margin:0 14px 10px;background:var(--line)}.mrow+.cbw{margin-left:28px}.cbar{height:100%;background:var(--accent)}
 /* Session */
 .qhead{font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 .stem{font-size:18px;line-height:1.5;font-weight:500;white-space:pre-wrap}
@@ -261,7 +281,7 @@ body.cbt .x-veil.x-hold{background:#DFE6E9}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.7.0';
+var VERSION = '1.8.0';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -296,7 +316,7 @@ var S = {
   outbox: load('cfa.outbox') || { events: [], progress: {}, state: null, quizzes: {}, notes: [] },
   timings: load('cfa.timings') || [],
   packs: [], cheat: [], log: [], blocks: [], byId: {},
-  tab: 'today', sess: load('cfa.sess'), busy: false, err: '', at: '', toast: '', demo: false, ready: false, openQuiz: '', cheatQ: '', flagOpen: false
+  board: null, boardErr: '', view: null, tlSel: null, cOpen: {}, sdone: false, tab: 'today', sess: load('cfa.sess'), busy: false, err: '', at: '', toast: '', demo: false, ready: false, openQuiz: '', cheatQ: '', flagOpen: false
 };
 function persist() { if (S.demo) return; save('cfa.local', S.local); save('cfa.outbox', S.outbox); save('cfa.timings', S.timings); save('cfa.sess', S.sess); }
 
@@ -311,6 +331,15 @@ function parts(d) {
   return o;
 }
 function today() { var p = parts(); return p.year + '-' + p.month + '-' + p.day; }
+// The pace day follows the sheet's own time zone when the board carries one; any trouble falls back to this device's day.
+function paceToday(board) {
+  try {
+    var tz = board && (board.data ? board.data.tz : board.tz);
+    if (!tz) return today();
+    var o = {}; new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).forEach(function (q) { o[q.type] = q.value; });
+    return /^\d{4}$/.test(o.year || '') && o.month && o.day ? o.year + '-' + o.month + '-' + o.day : today();
+  } catch (e) { return today(); }
+}
 var lastStamp = '';
 /** Sheet time to the millisecond, never repeating, so the newest local write always wins the merge. */
 function stamp() {
@@ -558,7 +587,7 @@ function closePack(st) {
   p.misses = String((Number(p.misses) || 0) + newWrong);
   p.status = sc.right >= 3 ? 'Learned' : 'Parked';
   p.rc = '0'; p.nextReview = addDays(t, 2); p.step = '6';
-  if (!p.learnedOn) p.learnedOn = t;
+  if (!p.learnedOn) p.learnedOn = paceToday(S.board);
   setProgress(p);
   st.result = { right: sc.right, of: sc.of, status: p.status };
   if (!st.redo) {
@@ -647,10 +676,10 @@ function flag(text) {
 
 /* ---------- talking to the sheet ---------- */
 
-function call(action, extra) {
+function call(action, extra, ms) {
   var body = Object.assign({ key: S.conn.key, action: action }, extra || {});
   // Sent as text/plain so the browser makes no preflight request, which an Apps Script web app cannot answer.
-  var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 45000);
+  var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, ms || 45000);
   return fetch(S.conn.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow', signal: ctl.signal })
     .then(function (r) { return r.json(); })
     .then(function (j) { if (!j.ok) { var e = new Error(j.error || 'The sheet refused the request'); e.auth = !!j.auth; e.fromSheet = true; throw e; } return j.data; })
@@ -689,7 +718,7 @@ function took(d, sent) {
   persist();
   return Promise.all(jobs);
 }
-function sync() {
+function sync(again) {
   if (!S.conn || S.demo || S.busy) return Promise.resolve();
   if (navigator.onLine === false) { S.err = 'Offline. Everything works; changes sync later.'; render(); return Promise.resolve(); }
   S.busy = true; render();
@@ -699,9 +728,24 @@ function sync() {
     req = call('push', { device: device(), packsHash: S.packs.length ? S.local.packsHash : '', events: sent.events, progress: Object.keys(sent.progress).map(function (k) { return sent.progress[k]; }),
       quizzes: Object.keys(sent.quizzes).map(function (k) { return sent.quizzes[k]; }), notes: sent.notes, state: sent.state });
   } else req = call('pull', { device: device(), packsHash: S.packs.length ? S.local.packsHash : '' });
-  return req.then(function (d) { return took(d, sent); })
-    .catch(function (e) { S.err = e.auth ? 'The connection code was refused. Check Settings.' : e.fromSheet ? 'The sheet is busy. It will sync next time.' : 'Offline. Everything works; changes sync later.'; })
-    .then(function () { S.busy = false; render(); });
+  return req.then(function (d) { return took(d, sent).then(function () { return true; }); })
+    .catch(function (e) { S.err = e.auth ? 'The connection code was refused. Check Settings.' : e.fromSheet ? 'The sheet is busy. It will sync next time.' : 'Offline. Everything works; changes sync later.'; return false; })
+    .then(function (ok) { if (!ok) return null; S.sdone = true; render(); return fetchBoard(!sent); })
+    .then(function () { S.busy = false; S.sdone = false; render(); if (again !== true && !S.err && pending()) return sync(true); });
+}
+// The board (pace, settings, marks, curriculum) is one more call after a successful sync. It never rejects, so a failure here cannot touch the sync.
+// refresh is true after a pull only: the sheet then runs the pace ledger first, as a push does. An old script answers "Unknown action".
+function fetchBoard(refresh) {
+  try {
+    if (!S.conn || S.demo) return Promise.resolve();
+    return call('board', { refresh: !!refresh }, 20000).then(function (d) {
+      if (!d || typeof d !== 'object' || !('pace' in d)) throw new Error('The sheet sent no board.');
+      S.board = { data: d, fetchedAt: Date.now() }; S.boardErr = '';
+      return idb.set('board', S.board);
+    }).catch(function (e) {
+      S.boardErr = e && e.fromSheet && /unknown action/i.test(String(e.message || '')) ? 'old' : 'fail';
+    }).catch(function () {});
+  } catch (e) { return Promise.resolve(); }
 }
 
 /* ---------- views ---------- */
@@ -710,16 +754,343 @@ function toast(t) { S.toast = t; render(); clearTimeout(toast.t); toast.t = setT
 function syncLabel() {
   if (S.demo) return 'Sample data';
   if (!S.conn) return 'Not connected';
-  if (S.busy) return 'Syncing…';
+  if (S.busy && !S.sdone) return 'Syncing…';
   var n = pending();
   if (S.err) return n ? n + ' to sync' : 'Offline';
   return (n ? n + ' to sync · ' : '') + (S.at ? 'Synced ' + S.at : 'Sync');
 }
+/* ---------- pace board: figures from the sheet, with this device's own sessions added ---------- */
+// paceView turns the stored board plus what is on this device into everything a screen needs. It reads nothing else and changes nothing.
+// board is {data, fetchedAt} (or the bare data); local is {progress, quizzes}; log is the lesson log rows; t is today in the sheet's zone.
+// opt.err is S.boardErr; opt.now is the time in ms (for the age line).
+function fmtN(g) { var r = Math.round(g); return r >= 1 ? r + ' behind' : r <= -1 ? -r + ' ahead' : 'on the line'; }
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+function paceView(board, local, log, t, opt) {
+  opt = opt || {}; local = local || {};
+  var wrap = board && board.data ? board : board ? { data: board, fetchedAt: 0 } : null, d = wrap && wrap.data || null, p = d && d.pace || null, se = d && d.settings || null;
+  var v = { state: 'none', msg: '', tzHint: false, status: '', today: p ? p.today || '' : '', pace: p, settings: se, notes: d && d.notes || {},
+    m: null, o: null, sToday: null, local: 0, eff: null, extra: 0, owed: null, targetToday: null, targetLeft: null, targetOn: false,
+    behindLater: null, behindEarlier: null, gapLater: null, gapEarlier: null, laterLeft: null, earlierLeft: null,
+    pile: [], pileTotal: 0, paid: 0, streak: null, longest: null, keptMonth: null, atRisk: false, kept: false, reset: false,
+    asOf: '', ageStale: '', ageExtra: '', extraText: '' };
+  if (opt.err === 'old') { v.state = 'old'; v.msg = 'Update the sheet script to 1.3.0 to see these figures.'; return v; }
+  if (!d) { v.msg = 'Sync once with signal to see pace and curriculum figures.'; return v; }
+  if (!p) { v.state = 'problem'; v.msg = 'Pace figures are unavailable: ' + (v.notes.pace || 'the sheet sent none') + '. Lessons are not affected.'; return v; }
+  var raw = String(p.status || '').trim().toLowerCase();
+  if (/ - time zones differ$/.test(raw)) { raw = raw.replace(/ - time zones differ$/, ''); v.tzHint = true; }
+  v.status = raw;
+  var up = /^(\d{4}-\d\d-\d\d)[ T](\d\d:\d\d)/.exec(String(p.updated || ''));
+  if (up) v.asOf = 'As of ' + nice(up[1]) + ', ' + up[2] + ' (sheet time)';
+  var nowMs = opt.now || Date.now();
+  if (wrap.fetchedAt && nowMs - wrap.fetchedAt > 12 * 3600000) { var fp = parts(new Date(wrap.fetchedAt)); v.ageStale = 'Not updated since ' + nice(fp.year + '-' + fp.month + '-' + fp.day) + '.'; }
+  if (raw === 'off') { v.state = 'off'; v.msg = 'Pace is not turned on in the sheet (Pace Settings > Pace on).'; return v; }
+  if (raw === '') { v.state = 'wait'; v.msg = 'Pace figures appear once the sheet has run the ledger.'; return v; }
+  if (raw === 'not started') { v.state = 'wait'; v.msg = se && se.start ? 'Pace begins on ' + nice(se.start) + '.' : 'Pace has not begun.'; return v; }
+  if (raw !== 'done' && raw !== 'ok') { v.state = 'problem'; v.msg = 'Pace figures are unavailable: ' + (p.status || 'no status') + '. Lessons are not affected.'; return v; }
+  if (raw === 'done') { v.state = 'done'; v.msg = 'No packs left on the plan.'; }
+  else if (p.today !== t) { v.state = 'stale'; v.msg = 'These figures are from ' + nice(p.today) + '. Today\'s number appears once the app has fresh figures from the sheet.'; }
+  else v.state = 'ok';
+  var num = function (x) { x = Number(x); return isFinite(x) ? x : 0; }, keep = function (x) { return x == null ? null : num(x); };
+  var m = num(p.minToday), o = num(p.owedToday);
+  var doneSet = {}; (d.doneStatuses && d.doneStatuses.length ? d.doneStatuses : ['learned', 'mastered']).forEach(function (s) { doneSet[String(s).toLowerCase()] = 1; });
+  var prog = local.progress || {}, plist = Array.isArray(prog) ? prog : Object.keys(prog).map(function (k) { return prog[k]; });
+  var loc = plist.filter(function (x) { return x && x.learnedOn === p.today && doneSet[String(x.status || '').toLowerCase()]; }).length;
+  var sToday = p.sessionsToday != null ? num(p.sessionsToday) : (o > 0 ? m - o : Math.max(m, loc));
+  var eff = Math.max(sToday, loc), extra = eff - sToday, owed = Math.max(0, m - eff);
+  var tl = p.targetToday == null ? null : Math.max(0, num(p.targetToday) - eff);
+  v.m = m; v.o = o; v.sToday = sToday; v.local = loc; v.eff = eff; v.extra = extra; v.owed = owed; v.targetToday = p.targetToday == null ? null : num(p.targetToday); v.targetLeft = tl; v.targetOn = !!p.targetOn;
+  v.behindLater = keep(p.behindLater); v.behindEarlier = keep(p.behindEarlier);
+  v.gapLater = v.behindLater == null ? null : v.behindLater - extra - owed;
+  v.gapEarlier = v.behindEarlier == null || tl == null ? null : v.behindEarlier - extra - tl;
+  v.laterLeft = keep(p.laterDaysLeft); v.earlierLeft = keep(p.earlierDaysLeft);
+  // Pile: sessions beyond the minimum pay it down, oldest first.
+  var paid = Math.max(0, eff - m) - Math.max(0, sToday - m);
+  var items = (p.pile || []).map(function (it) { return Array.isArray(it) ? { opened: it[0], due: it[1], n: num(it[2]) } : { opened: it.opened || it.o, due: it.due, n: num(it.n) }; })
+    .sort(function (a, b) { return a.opened < b.opened ? -1 : a.opened > b.opened ? 1 : a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
+  items.forEach(function (it) { var take = Math.min(it.n, paid); it.n -= take; paid -= take; });
+  v.paid = Math.max(0, eff - m) - Math.max(0, sToday - m);
+  v.pile = items.filter(function (it) { return it.n > 0.0001; });
+  v.pileTotal = items.length || !p.pileTotal ? v.pile.reduce(function (a, it) { return a + it.n; }, 0) : Math.max(0, num(p.pileTotal) - v.paid);
+  // Streak: today counts once anything is logged on this device.
+  var risk = !!p.streakAtRisk, keptLocal = !risk || (log || []).some(function (r) { return r && r[0] === p.today; }) || loc > 0 || (local.quizzes || []).some(function (q) { return q && q.attempted === p.today; });
+  var bump = risk && keptLocal ? 1 : 0;
+  v.streak = num(p.streak) + bump;
+  v.longest = p.longestStreak == null ? null : Math.max(num(p.longestStreak), v.streak);
+  v.keptMonth = p.keptThisMonth == null ? null : num(p.keptThisMonth) + bump;
+  v.atRisk = risk && !keptLocal; v.kept = !v.atRisk;
+  v.reset = v.streak === 0 && ((v.longest != null && v.longest > 0) || (p.longestStreak == null && !v.atRisk));
+  if (extra > 0) v.ageExtra = 'Includes ' + plural(extra, 'session') + ' from this device not yet sent to the sheet.';
+  return v;
+}
+function badgeCount(view) { return view && view.state === 'ok' && view.owed > 0 ? Math.round(view.owed) : null; }
+var BADGE = { last: -1 };
+// The number on the app icon. Feature-detected, skipped in the sample data, called only when the number changes, and it can never throw.
+function badgeApply(n, force) {
+  n = n > 0 ? Math.round(n) : 0;
+  if (S.demo || (!force && n === BADGE.last)) return;
+  BADGE.last = n;
+  try {
+    if (!('setAppBadge' in navigator)) return;
+    var r = n > 0 ? navigator.setAppBadge(n) : ('clearAppBadge' in navigator ? navigator.clearAppBadge() : navigator.setAppBadge(0));
+    if (r && typeof r.catch === 'function') r.catch(function () {});
+  } catch (e) {}
+}
+function streakLines(v) {
+  var h = [];
+  if (v.reset) h.push('<p>Streak lost: 0 days.</p>');
+  else h.push('<p>Streak ' + plural(v.streak, 'day') + '.' + (v.atRisk && v.streak > 0 ? ' Nothing logged today yet; it resets at midnight.' : '') + '</p>');
+  var more = [];
+  if (v.longest != null) more.push('Longest ' + v.longest);
+  if (v.keptMonth != null) more.push(plural(v.keptMonth, 'day') + ' kept this month');
+  if (more.length) h.push('<p class="hint">' + esc(more.join(' · ')) + '.</p>');
+  return h.join('');
+}
+function ageLines(v) { return [v.asOf, v.ageStale, v.ageExtra].filter(Boolean).map(function (x) { return '<p class="hint">' + esc(x) + '</p>'; }).join('') + (v.tzHint ? '<p class="hint">The sheet and this device are in different time zones, so a day can change at a different hour.</p>' : ''); }
+function viewPaceToday(v) {
+  if (!v || (v.state !== 'ok' && v.state !== 'done' && v.state !== 'stale')) return '';
+  var h = ['<section class="sec pace"><h2>Today\'s number</h2><div class="pad">'];
+  if (v.state === 'stale') h.push('<p>' + esc(v.msg) + '</p>');
+  else if (v.state === 'done') h.push('<p>' + esc(v.msg) + '</p>' + streakLines(v));
+  else {
+    var met = v.owed <= 0, who = Math.round(v.owed), mm = Math.round(v.m);
+    h.push('<p class="big ' + (met ? 'ok' : 'attn') + '">' + who + '<span class="hint"> of ' + mm + '</span></p>');
+    if (mm <= 0) h.push('<p>No minimum today.</p>');
+    else if (!met) h.push('<p>' + esc(plural(who, 'session') + ' still owed today against the minimum of ' + mm + '.') + '</p>');
+    else h.push('<p>' + esc('Minimum met for today (' + Math.min(Math.round(v.eff), mm) + ' of ' + mm + ').') + '</p>');
+    if (v.targetLeft != null && v.targetToday != null) {
+      var tt = Math.round(v.targetToday), tr = Math.round(v.targetLeft);
+      h.push('<p class="hint">' + esc(met && tr > 0 ? tr + ' more meets the target line.' : tr > 0 ? 'Target line: ' + tt + ' today, ' + tr + ' still to do.' : 'Target line met for today (' + tt + ').') + '</p>');
+    }
+    var pt = v.pile.reduce(function (a, it) { return a + Math.max(1, Math.round(it.n)); }, 0);
+    if (pt > 0) h.push('<div class="pdiv"><p><b>' + esc('Arrears: ' + plural(pt, 'session') + '.') + '</b></p><ul class="plist">'
+      + v.pile.map(function (it) { return '<li>' + esc(Math.max(1, Math.round(it.n)) + ' owed from ' + nice(it.opened) + ' · clear by ' + nice(it.due) + '.') + '</li>'; }).join('')
+      + '</ul><p class="hint">Unpaid by then, it is folded into the plan and raises every later day.</p></div>');
+    h.push('<div class="pdiv">' + streakLines(v) + '</div>');
+    if (v.gapLater != null) {
+      var g = Math.round(v.gapLater);
+      h.push('<p class="hint">' + esc(g >= 1 ? g + ' behind the minimum line' + (who > 0 ? ' before today\'s ' + who : '') + '.' : g <= -1 ? -g + ' ahead of the minimum line.' : 'On the minimum line.') + '</p>');
+    }
+  }
+  h.push(ageLines(v) + '</div></section>');
+  return h.join('');
+}
+function boardView() { return paceView(S.board, S.local, S.log, paceToday(S.board), { err: S.boardErr }); }
+
+/* ---------- Progress: pace rows, the timeline and the curriculum ---------- */
+var TL = { narrow: null };
+function dayN(ymd) { var a = String(ymd || '').split('-').map(Number); return a.length === 3 && a[0] ? Date.UTC(a[0], a[1] - 1, a[2]) / 86400000 : NaN; }
+// Cumulative packs done by Learned-on date, from this device's copy. The base lifts the series so that it ends at the sheet's Packs done plus what is not yet sent.
+function seriesOf(progress, doneStatuses, packsDone, extra) {
+  var set = {}; (doneStatuses && doneStatuses.length ? doneStatuses : ['learned', 'mastered']).forEach(function (s) { set[String(s).toLowerCase()] = 1; });
+  var list = Array.isArray(progress) ? progress : Object.keys(progress || {}).map(function (k) { return progress[k]; });
+  var days = list.filter(function (x) { return x && /^\d{4}-\d\d-\d\d$/.test(String(x.learnedOn || '')) && set[String(x.status || '').toLowerCase()]; }).map(function (x) { return x.learnedOn; }).sort();
+  var dated = days.length, base = packsDone == null ? 0 : Math.max(0, Number(packsDone) - (dated - (extra || 0))), pts = [], n = base;
+  days.forEach(function (d) { n++; if (pts.length && pts[pts.length - 1].d === d) pts[pts.length - 1].n = n; else pts.push({ d: d, n: n }); });
+  return { base: base, pts: pts, end: base + dated, dated: dated, first: days[0] || '',
+    at: function (d) { var v = base; pts.forEach(function (p) { if (p.d <= d) v = p.n; }); return v; } };
+}
+function markWords(m) {
+  var k = String(m.kind || '').toLowerCase();
+  var name = k === 'start' ? 'plan begins' : k === 'snap' ? 'snap' : k === 'weekly' ? 'weekly re-base' : k === 'dates' ? 'finish-by dates changed' : k === 'quiz' ? 'quiz day' : k === 'target off' ? 'target line dropped' : k;
+  var ln = k === 'quiz' || k === 'target off' ? '' : m.line === 'both' ? 'both lines' : m.line === 'min' ? 'minimum line' : m.line === 'target' ? 'target line' : '';
+  return { k: k, name: name, ln: ln };
+}
+// The sheet sends '' for a blank cell: only a real number counts.
+function has(x) { return x !== '' && x != null && isFinite(Number(x)); }
+function markDesc(m, se) {
+  var w = markWords(m), r = function (x) { return Math.round(Number(x)); }, parts = [];
+  if (w.k === 'target off') parts.push('the earlier window was not booked' + (se && se.decideBy ? ' by ' + nice(se.decideBy) : ''));
+  else if (w.k === 'quiz') parts.push('a quiz was logged that day');
+  else {
+    if (w.k === 'snap' && has(m.snapped) && Number(m.snapped) > 0) parts.push(r(m.snapped) + ' folded in');
+    if (has(m.before) && has(m.after)) parts.push('that day\'s number ' + r(m.before) + ' → ' + r(m.after));
+    else if (has(m.after)) parts.push('that day\'s number ' + r(m.after));
+  }
+  return w.name + (w.ln ? ' · ' + w.ln : '') + (parts.length ? ': ' + parts.join('; ') : '');
+}
+function markLine(m, se) { return nice(m.date) + ' · ' + markDesc(m, se) + '.'; }
+// Marks on the same date read as one group: indexes of every mark that shares the date of marks[i].
+function markGroup(marks, i) { var d = marks[i] && marks[i].date, out = []; marks.forEach(function (m, j) { if (m.date === d) out.push(j); }); return out; }
+function groupLine(marks, i, se) {
+  var ix = markGroup(marks, i); if (!ix.length) return '';
+  return nice(marks[ix[0]].date) + ' · ' + ix.map(function (j) { return markDesc(marks[j], se) + '.'; }).join(' ');
+}
+function niceTick(max) { var s = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000]; for (var i = 0; i < s.length; i++) if (max / s[i] <= 5) return s[i]; return 10000; }
+function timelineSvg(board, view, series, narrow) {
+  var d = board && board.data || {}, se = d.settings || {}, tot = d.curriculum && d.curriculum.totals || null, marks = d.marks || [], t = view.today || today();
+  var W = narrow ? 360 : 680, H = narrow ? 240 : 260, L = narrow ? 34 : 40, R = narrow ? 10 : 14, top = 52, bot = narrow ? 160 : 186, tickY = bot + 15, cy = narrow ? 202 : 228;
+  var exp = tot && tot.packsExpected != null ? Number(tot.packsExpected) : null, done = tot && tot.packsDone != null ? Number(tot.packsDone) : null, now = series.end;
+  var x0 = se.start || series.first || addDays(t, -30), n0 = dayN(x0), x1n = Math.max(dayN(se.laterOpens) || 0, dayN(se.earlierOpens) || 0, dayN(t)) + 7, span = Math.max(1, x1n - n0);
+  var yMax = 1.05 * Math.max(exp || 0, (tot && tot.packsLeft != null && done != null ? done + Number(tot.packsLeft) : 0), now, 1);
+  var X = function (ymd) { var n = dayN(ymd); if (!isFinite(n)) return L; return Math.max(L, Math.min(W - R, L + (n - n0) / span * (W - L - R))); };
+  var Y = function (v) { return bot - Math.max(0, Math.min(yMax, v)) / yMax * (bot - top); };
+  var f = function (n) { return Math.round(n * 10) / 10; };
+  var g = [], sum = [];
+  // grid and y axis
+  var step = niceTick(yMax);
+  for (var v = 0; v <= yMax; v += step) g.push('<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + f(Y(v)) + '" y2="' + f(Y(v)) + '"/><text x="' + (L - 5) + '" y="' + f(Y(v) + 4) + '" text-anchor="end">' + v + '</text>');
+  g.push('<line class="ax" x1="' + L + '" x2="' + (W - R) + '" y1="' + bot + '" y2="' + bot + '"/>');
+  // month ticks
+  var months = [], dt = new Date(n0 * 86400000), cur = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1, 1);
+  while (cur / 86400000 <= n0 + span) { months.push(new Date(cur)); var c = new Date(cur); cur = Date.UTC(c.getUTCFullYear(), c.getUTCMonth() + 1, 1); }
+  months.forEach(function (m, i) {
+    if (months.length > 8 && i % 2) return;
+    var ym = m.getUTCFullYear() + '-' + String(m.getUTCMonth() + 1).padStart(2, '0') + '-01', x = X(ym);
+    g.push('<line class="ax" x1="' + f(x) + '" x2="' + f(x) + '" y1="' + bot + '" y2="' + (bot + 4) + '"/><text x="' + f(x) + '" y="' + tickY + '" text-anchor="middle">' + MONTHS[m.getUTCMonth()] + '</text>');
+  });
+  // expected
+  if (exp != null) g.push('<line class="exp" x1="' + L + '" x2="' + (W - R) + '" y1="' + f(Y(exp)) + '" y2="' + f(Y(exp)) + '"/><text x="' + L + '" y="11">Expected ' + Math.round(exp) + (tot.estShare > 0 ? ' · ' + Math.round(tot.estShare * 100) + '% est.' : '') + '</text>');
+  // windows
+  var wins = [];
+  var offMark0 = marks.some(function (m) { return String(m.kind || '').toLowerCase() === 'target off'; });
+  if (se.earlierOpens) wins.push(['Earlier window', se.earlierOpens, view.targetOn && !offMark0 ? view.earlierLeft : null, !(view.targetOn && !offMark0)]);
+  if (se.laterOpens) wins.push(['Later window', se.laterOpens, view.laterLeft, false]);
+  wins.forEach(function (w, i) {
+    var x = X(w[1]), lab = w[0] + (w[2] != null ? ' · ' + Math.round(w[2]) + ' d' : ''), late = x > W - 120;
+    g.push('<line class="win' + (w[3] ? ' dim' : '') + '" x1="' + f(x) + '" x2="' + f(x) + '" y1="' + (29 + i * 12) + '" y2="' + bot + '"/><text' + (w[3] ? ' class="dim"' : '') + ' x="' + f(late ? x - 4 : x + 4) + '" y="' + (26 + i * 12) + '" text-anchor="' + (late ? 'end' : 'start') + '">' + esc(lab) + '</text>');
+  });
+  // min and target lines
+  var rebase = function (want) {
+    var best = null; marks.forEach(function (m, i) { var k = String(m.kind || '').toLowerCase(); if (['start', 'snap', 'weekly', 'dates'].indexOf(k) >= 0 && (m.line === want || m.line === 'both') && (!best || m.date >= best.date)) best = m; });
+    return best;
+  };
+  var offMark = marks.some(function (m) { return String(m.kind || '').toLowerCase() === 'target off'; });
+  var endY = tot && tot.packsLeft != null && done != null ? done + Number(tot.packsLeft) : exp;
+  // The today point is the packs done now plus the gap shown in the rows, so the chart and the rows give the same number.
+  var drawLine = function (cls, want, fin, gap) {
+    if (exp == null || done == null || !fin) return;
+    var m = rebase(want), pts = [], tp = gap != null ? [t, series.end + gap] : null;
+    if (m) pts.push([m.date, series.at(addDays(m.date, -1))]);
+    else if (tp) pts.push(tp);
+    else return;
+    if (tp && m) pts.push(tp);
+    pts.push([fin, endY]);
+    g.push('<polyline class="' + cls + '" points="' + pts.map(function (p) { return f(X(p[0])) + ',' + f(Y(p[1])); }).join(' ') + '"/>');
+  };
+  drawLine('lmin', 'min', se.laterBy, view.gapLater);
+  if (view.targetOn && !offMark) drawLine('ltgt', 'target', se.earlierBy, view.gapEarlier);
+  // series
+  var sp = ['M' + f(X(x0)) + ' ' + f(Y(series.base))], last = series.base;
+  series.pts.forEach(function (p) { sp.push('H' + f(X(p.d)) + 'V' + f(Y(p.n))); last = p.n; });
+  sp.push('H' + f(X(t))); g.push('<path class="ser" d="' + sp.join('') + '"/>');
+  // today
+  var tx = X(t); g.push('<line class="today" x1="' + f(tx) + '" x2="' + f(tx) + '" y1="' + top + '" y2="' + bot + '"/><text x="' + f(Math.max(L + 14, Math.min(W - R - 14, tx))) + '" y="' + (top - 5) + '" text-anchor="middle">Today</text>');
+  // marks strip
+  g.push('<line class="grid" x1="' + L + '" x2="' + (W - R) + '" y1="' + cy + '" y2="' + cy + '"/>');
+  // One group per date, at the mark's true x. A group within 10 units of an earlier one drops to the next row (at most 3 rows).
+  var groups = [], byDate = {}, rowEnd = [-99, -99, -99], maxRow = 0;
+  marks.forEach(function (m, i) { if (byDate[m.date] == null) { byDate[m.date] = groups.length; groups.push({ date: m.date, ix: [i] }); } else groups[byDate[m.date]].ix.push(i); });
+  groups.forEach(function (gr) {
+    gr.x = X(gr.date); gr.row = 0;
+    while (gr.row < 2 && gr.x < rowEnd[gr.row] + 10) gr.row++;
+    rowEnd[gr.row] = gr.x; if (gr.row > maxRow) maxRow = gr.row;
+  });
+  H += maxRow * 12;
+  groups.forEach(function (gr) {
+    var x = f(gr.x), y = cy + gr.row * 12, glyphs = [], lo = y - 14, hi = y + 14;
+    // Tap zones stay 28 high; only where a neighbour in another row is under 24 units away do they split at the half-way line.
+    groups.forEach(function (o) { if (o !== gr && Math.abs(o.x - gr.x) < 24) { if (o.row < gr.row) lo = y - 6; else if (o.row > gr.row) hi = y + 6; } });
+    gr.ix.forEach(function (i, n) {
+      var k = String(marks[i].kind || '').toLowerCase(), glyph, dx = 0, c = y;
+      if (k === 'snap') glyph = '<polygon class="mk-snap" points="' + x + ',' + (c - 6) + ' ' + (gr.x + 6) + ',' + (c + 5) + ' ' + (gr.x - 6) + ',' + (c + 5) + '"/>';
+      else if (k === 'weekly') glyph = '<line class="mk-weekly" x1="' + x + '" x2="' + x + '" y1="' + (c - 4) + '" y2="' + (c + 4) + '"/>';
+      else if (k === 'dates') glyph = '<polygon class="mk-dates" points="' + x + ',' + (c - 5) + ' ' + (gr.x + 5) + ',' + c + ' ' + x + ',' + (c + 5) + ' ' + (gr.x - 5) + ',' + c + '"/>';
+      else if (k === 'start') glyph = '<circle class="mk-start" cx="' + x + '" cy="' + c + '" r="4.5"/>';
+      else if (k === 'quiz') glyph = '<circle class="mk-quiz" cx="' + x + '" cy="' + c + '" r="3.5"/>';
+      else if (k === 'target off') glyph = '<path class="mk-off" d="M' + f(gr.x - 4) + ' ' + (c - 4) + 'L' + f(gr.x + 4) + ' ' + (c + 4) + 'M' + f(gr.x + 4) + ' ' + (c - 4) + 'L' + f(gr.x - 4) + ' ' + (c + 4) + '"/>';
+      else glyph = '<circle class="mk-dates" cx="' + x + '" cy="' + c + '" r="3"/>';
+      glyphs.push(glyph);
+    });
+    var line = groupLine(marks, gr.ix[0], se), sel = S.tlSel != null && gr.ix.indexOf(S.tlSel) >= 0;
+    g.push('<g data-a="tlmark" data-i="' + gr.ix[0] + '" tabindex="0" role="button" aria-label="' + esc(line) + '"><title>' + esc(line) + '</title><rect class="hit" x="' + f(gr.x - 12) + '" y="' + lo + '" width="24" height="' + (hi - lo) + '"/>'
+      + (sel ? '<circle class="mk-sel" cx="' + x + '" cy="' + y + '" r="10"/>' : '') + glyphs.join('') + '</g>');
+  });
+  sum.push('Packs done over time: ' + Math.round(now) + (exp != null ? ' of about ' + Math.round(exp) + ' expected' : '') + '.');
+  if (view.state !== 'done' && view.gapLater != null) sum.push('Later window: ' + gapWords(view.gapLater, 'minimum') + '.');
+  if (view.state !== 'done' && view.targetOn && view.gapEarlier != null) sum.push('Earlier window: ' + gapWords(view.gapEarlier, 'target') + '.');
+  sum.push(marks.length + ' marks below the axis.');
+  return '<svg class="tl" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + esc(sum.join(' ')) + '" preserveAspectRatio="xMidYMid meet">' + g.join('') + '</svg>';
+}
+function gapWords(gap, line) {
+  var r = Math.round(gap);
+  return r >= 1 ? plural(r, 'pack') + ' behind the ' + line + ' line' : r <= -1 ? plural(-r, 'pack') + ' ahead of the ' + line + ' line' : 'on the ' + line + ' line';
+}
+function viewPaceProgress(v, board) {
+  var h = ['<section class="sec pace"><h2>Pace</h2><div class="pad">'], d = board && board.data || null, se = v.settings || {};
+  if (v.state !== 'ok' && v.state !== 'done' && v.state !== 'stale') h.push('<p>' + esc(v.msg) + '</p>');
+  else {
+    if (v.state === 'done' || v.state === 'stale') h.push('<p>' + esc(v.msg) + '</p>');
+    var t = v.today, rows = [], live = v.state !== 'done';
+    if (live && v.gapLater != null) {
+      var r1 = Math.round(v.gapLater), hint1 = [];
+      if (v.state === 'ok' && v.owed > 0) hint1.push('Not counting today\'s ' + Math.round(v.owed) + ' still to do.');
+      if (v.state === 'ok' && v.laterLeft != null && v.laterLeft > 0) hint1.push(plural(Math.round(v.laterLeft), 'day') + ' to the window.');
+      rows.push(['Later window: ' + (r1 >= 1 ? plural(r1, 'pack') + ' behind the minimum line.' : r1 <= -1 ? plural(-r1, 'pack') + ' ahead of the minimum line.' : 'on the minimum line.'), hint1]);
+    }
+    if (live && v.targetOn && v.gapEarlier != null) {
+      var r2 = Math.round(v.gapEarlier), hint2 = [];
+      if (v.state === 'ok' && v.targetLeft > 0) hint2.push('Not counting today\'s ' + Math.round(v.targetLeft) + ' still to do.');
+      if (v.state === 'ok' && v.earlierLeft != null && v.earlierLeft > 0) hint2.push(plural(Math.round(v.earlierLeft), 'day') + ' to the window.');
+      if (se.decideBy && se.booked === false && se.decideBy >= t) hint2.push('Decide by ' + nice(se.decideBy) + '; not booked.');
+      else if (se.booked === true) hint2.push('Booked.');
+      rows.push(['Earlier window: ' + (r2 >= 1 ? plural(r2, 'pack') + ' behind the target line.' : r2 <= -1 ? plural(-r2, 'pack') + ' ahead of the target line.' : 'on the target line.'), hint2]);
+    } else if (live && !v.targetOn && se.earlierBy && se.booked !== true) rows.push(['Target line dropped: the earlier window was not booked' + (se.decideBy ? ' by ' + nice(se.decideBy) : '') + '.', []]);
+    rows.forEach(function (r) { h.push('<div class="pdiv"><p><b>' + esc(r[0]) + '</b></p>' + (r[1].length ? '<p class="hint">' + esc(r[1].join(' ')) + '</p>' : '') + '</div>'); });
+    if (d && d.curriculum && d.curriculum.totals) {
+      var narrow = window.innerWidth < 600; TL.narrow = narrow;
+      var prog = S.local && S.local.progress || {}, ser = seriesOf(prog, d.doneStatuses, d.curriculum.totals.packsDone, v.extra);
+      h.push('<div class="tlw">' + timelineSvg(board, v, ser, narrow) + '</div>');
+      var marks = d.marks || [];
+      h.push('<p class="hint tldet" aria-live="polite">' + esc(S.tlSel != null && marks[S.tlSel] ? groupLine(marks, S.tlSel, se) : marks.length ? 'Select a mark under the axis for its detail.' : 'No marks yet.') + '</p>');
+      h.push('<p class="hint">Teal line: packs done. Solid line: minimum. Dashed line: target. Dotted: expected total. Marks: ring plan begins, triangle snap, tick weekly re-base, diamond dates changed, dot quiz day, cross target line dropped.</p>');
+    } else h.push('<p class="hint">The timeline needs the curriculum figures.' + (d && d.notes && d.notes.totals ? ' ' + esc(d.notes.totals) : '') + '</p>');
+  }
+  h.push(ageLines(v) + '</div></section>');
+  return h.join('');
+}
+function pctOf(x) { x = Number(x); return isFinite(x) ? Math.max(0, Math.min(100, Math.round(x * 100))) : null; }
+function figs(r) {
+  var p = pctOf(r.pct), e = pctOf(r.est), n = function (x) { return x == null || !isFinite(Number(x)) ? 'n/a' : String(Math.round(Number(x))); };
+  return n(r.done) + ' / ' + n(r.expected) + ' · ' + (p == null ? 'n/a' : p + '%') + (e > 0 ? ' · est. ' + e + '%' : '');
+}
+function cbar(r) { var p = pctOf(r.pct); return '<div class="cbw"><div class="cbar" style="width:' + (p == null ? 0 : p) + '%"></div></div>'; }
+function viewCurriculum(board) {
+  var d = board && board.data || null; if (!d) return '';
+  var c = d.curriculum, nt = d.notes || {};
+  if (!c) return nt.curriculum ? '<section class="sec"><h2>Curriculum</h2><div class="pad"><p>' + esc('Curriculum figures are unavailable: ' + nt.curriculum + '.') + '</p></div></section>' : '';
+  var h = ['<section class="sec"><h2>Curriculum</h2>'], tot = c.totals;
+  if (tot) {
+    var ex = Number(tot.packsExpected), dn = Number(tot.packsDone), est = pctOf(tot.estShare);
+    h.push('<div class="pad"><p><b>' + esc('Packs done: ' + Math.round(dn) + ' of ' + (est > 0 || ex % 1 ? 'about ' : '') + Math.round(ex) + ' expected' + (ex > 0 ? ' · ' + Math.round(dn / ex * 100) + '%' : '') + '.') + '</b></p>'
+      + (est > 0 ? '<p class="hint">' + esc('About ' + est + '% of the expected count is still an estimate.' + (tot.edition ? ' Edition: ' + tot.edition + '.' : '')) + '</p>' : tot.edition ? '<p class="hint">' + esc('Edition: ' + tot.edition + '.') + '</p>' : '') + '</div>');
+  } else if (nt.totals) h.push('<div class="pad"><p class="hint">' + esc('Totals are unavailable: ' + nt.totals + '.') + '</p></div>');
+  var tops = [], by = {};
+  (c.rows || []).forEach(function (r) {
+    if (String(r.level).toLowerCase() === 'topic') { var o = { t: r, m: [] }; tops.push(o); by[r.topic || r.name] = by[r.topic || r.name] || o; }
+    else if (tops.length) (by[r.topic] || tops[tops.length - 1]).m.push(r);
+  });
+  tops.forEach(function (o) {
+    var r = o.t, open = !!(S.cOpen || {})[r.id];
+    h.push('<div class="ctop"><div class="row crow"><button class="tbtn ttl" data-a="ctopic" data-i="' + esc(r.id) + '" aria-expanded="' + open + '">' + (open ? '▾ ' : '▸ ') + esc(r.name || r.topic || r.id) + '</button><span class="meta">' + esc(figs(r)) + '</span></div>' + cbar(r));
+    if (open) {
+      o.m.forEach(function (m) { h.push('<div class="row crow mrow"><span class="ttl">' + esc(m.id + ' · ' + (m.name || m.topic)) + '</span><span class="meta">' + esc(figs(m)) + '</span></div>' + cbar(m)); });
+      if (!o.m.length) h.push('<div class="pad"><p class="hint">No modules listed for this topic.</p></div>');
+      var hint = [r.cls ? 'Class: ' + r.cls + '.' : '', r.note || '', pctOf(r.est) > 0 ? 'Expected counts here are about ' + pctOf(r.est) + '% estimated.' : ''].filter(Boolean).join(' ');
+      if (hint) h.push('<div class="pad"><p class="hint">' + esc(hint) + '</p></div>');
+    }
+    h.push('</div>');
+  });
+  if (!tops.length) h.push('<div class="pad"><p class="hint">No topics listed.</p></div>');
+  h.push('</section>');
+  return h.join('');
+}
+
 function viewToday() {
   var h = [], due = dueReviews(), nA = laneNext('A'), nB = laneNext('B');
   (S.local.quizzes || []).filter(function (q) { return q.status === 'Ready' || q.status === 'Retake'; }).forEach(function (q) {
     h.push('<div class="banner">' + esc(moduleLabel(q.module)) + ' quiz is ' + (q.status === 'Retake' ? 'up for a retake' : 'ready') + ' in the Practice tool' + (q.bank ? ' (' + esc(q.bank) + ' questions)' : '') + '. <button class="tbtn" data-a="quiz" data-m="' + esc(q.module) + '">Enter score</button></div>');
   });
+  h.push(viewPaceToday(S.view));
   if (!S.blocks.length) {
     h.push('<section class="sec"><h2>Start</h2><div class="pad"><p>No packs on this device yet.</p><p class="hint">' + (S.conn ? 'Connect once with signal to download them.' : 'Add the connection code under Settings, or try the sample data.') + '</p>'
       + '<div class="actions"><button class="btn primary" data-a="tab" data-t="settings">Settings</button></div></div></section>');
@@ -858,6 +1229,8 @@ function stats() {
 }
 function viewProgress() {
   var s = stats(), h = [];
+  h.push(viewPaceProgress(S.view || boardView(), S.board));
+  h.push(viewCurriculum(S.board));
   h.push('<section class="sec"><h2>Practice tool</h2><div class="stats">'
     + '<div><p class="big">' + s.modules + '<span class="hint"> / ' + s.listed + '</span></p><p class="hint">Module quizzes cleared</p></div>'
     + '<div><p class="big">' + s.bank + '<span class="hint"> / ' + s.bankListed + '</span></p><p class="hint">Bank questions cleared of those listed</p></div></div></section>');
@@ -1021,6 +1394,7 @@ function viewNotify() {
     h.push('<div class="actions">' + (PU.sub ? '<button class="btn" data-a="pushoff"' + dis + '>Turn off on this device</button>' : '<button class="btn primary" data-a="pushon"' + dis + '>Turn on</button>') + '</div>');
   }
   if (S.conn) h.push('<div class="actions"><button class="tbtn" data-a="pushtest"' + dis + '>Send test notification</button></div>');
+  h.push('<p class="hint">On iPhone, the number on the app icon needs this app\'s notification permission turned on in iPhone Settings.</p>');
   if (PU.msg) h.push('<p class="hint" role="status">' + esc(PU.msg) + '</p>');
   (PU.results || []).forEach(function (r) { h.push('<p class="hint">' + esc((r.label || 'Device') + ' · ' + (r.host || 'unknown host') + ' · ' + pushWords(r.status) + (r.detail ? ' - ' + r.detail : '')) + '</p>'); });
   h.push('</div></section>');
@@ -1045,6 +1419,7 @@ function viewSettings() {
 }
 function render() {
   var root = document.getElementById('app'), h = [];
+  try { S.view = S.ready ? boardView() : null; if (S.ready) badgeApply(badgeCount(S.view)); } catch (e) { S.view = null; }
   if (S.ready && S.sess && S.sess.x && S.sess.ui === 'desk') {
     document.body.classList.add('cbt'); document.documentElement.classList.add('cbt'); root.className = '';
     var ex = viewExam(); if (S.sess) { root.innerHTML = ex; paintHl(); return; }
@@ -1052,7 +1427,7 @@ function render() {
   document.body.classList.remove('cbt'); document.documentElement.classList.remove('cbt'); root.className = 'app'; dropHlButton();
   var inSess = !!S.sess;
   h.push('<header class="top"><h1>' + (inSess ? 'Session' : 'CFA<sup class="tm">®</sup> Review') + '</h1><button class="sync' + (S.err ? ' err' : '') + '" data-a="syncnow">' + esc(syncLabel()) + '</button></header>');
-  if (!inSess) h.push('<nav class="tabs">' + [['today', 'Today'], ['cheat', 'Cheat sheets'], ['progress', 'Progress'], ['settings', 'Settings']].map(function (t) { return '<button data-a="tab" data-t="' + t[0] + '" aria-pressed="' + (S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</nav>');
+  if (!inSess) h.push('<nav class="tabs">' + [['today', 'Today'], ['cheat', 'Cheat sheets'], ['progress', 'Progress'], ['settings', 'Settings']].map(function (t) { var n = t[0] === 'today' ? badgeCount(S.view) : null; return '<button data-a="tab" data-t="' + t[0] + '" aria-pressed="' + (S.tab === t[0]) + '">' + t[1] + (n ? '<span class="tabn">' + n + '</span>' : '') + '</button>'; }).join('') + '</nav>');
   h.push('<main>' + (!S.ready ? '<p class="hint">Loading…</p>' : inSess ? viewSession() : S.tab === 'cheat' ? viewCheat() : S.tab === 'progress' ? viewProgress() : S.tab === 'settings' ? viewSettings() : viewToday())
     + (S.ready && !inSess ? '<p class="foot">CFA® is a registered trademark owned by CFA Institute. CFA Review is an independent personal study tool; CFA Institute does not endorse it or check its content.</p>' : '') + '</main>');
   if (S.toast) h.push('<div class="toast" role="status">' + esc(S.toast) + '</div>');
@@ -1512,6 +1887,8 @@ document.addEventListener('click', function (ev) {
   else if (a === 'flagcancel') { S.flagOpen = false; render(); }
   else if (a === 'flagsave') flag((document.getElementById('flagText') || {}).value || '');
   else if (a === 'syncnow') { if (S.conn) sync(); else { S.tab = 'settings'; render(); } }
+  else if (a === 'ctopic') { var ci = t.getAttribute('data-i'); S.cOpen = S.cOpen || {}; if (S.cOpen[ci]) delete S.cOpen[ci]; else S.cOpen[ci] = true; render(); }
+  else if (a === 'tlmark') { var ti = Number(t.getAttribute('data-i')); S.tlSel = S.tlSel === ti ? null : ti; render(); }
   else if (a === 'quiz') { S.tab = 'progress'; S.openQuiz = S.openQuiz === t.getAttribute('data-m') ? '' : t.getAttribute('data-m'); render(); }
   else if (a === 'qsave') {
     var m = t.getAttribute('data-m'), c = Number((document.getElementById('qCorrect') || {}).value), n = Number((document.getElementById('qTotal') || {}).value), q = quiz(m);
@@ -1532,13 +1909,13 @@ document.addEventListener('click', function (ev) {
   else if (a === 'connsave') {
     var raw = ((document.getElementById('connText') || {}).value || '').trim(), i = raw.lastIndexOf('#');
     if (i < 0 || !/^https:\/\/script\.google(usercontent)?\.com\//.test(raw.slice(0, i)) || raw.length - i < 17) { toast('That does not look like a connection code.'); return; }
-    if (S.demo) { S.demo = false; S.packs = []; S.cheat = []; S.log = []; index(); S.local = { progress: {}, state: null, quizzes: [], packsHash: '', lastPull: '', serverState: {} }; }
+    if (S.demo) { S.demo = false; S.packs = []; S.cheat = []; S.log = []; index(); S.board = null; S.boardErr = ''; S.local = { progress: {}, state: null, quizzes: [], packsHash: '', lastPull: '', serverState: {} }; }
     S.conn = { url: raw.slice(0, i), key: raw.slice(i + 1) }; save('cfa.conn', S.conn); S.err = ''; toast('Saved. Syncing…'); sync();
   }
   else if (a === 'forget') {
     if (pending() && !confirm(pending() + ' changes have not reached the sheet yet. Forget them?')) return;
     ['cfa.conn', 'cfa.local', 'cfa.outbox', 'cfa.sess', 'cfa.timings'].forEach(function (k) { try { localStorage.removeItem(k); } catch (e) {} });
-    idb.clear(); location.reload();
+    badgeApply(0, true); idb.clear(); location.reload();
   }
   else if (a === 'demo') startDemo();
   else if (a === 'pushon') pushOn();
@@ -1564,6 +1941,15 @@ document.addEventListener('keydown', function (ev) {
   if (st.t === 'q' && !answerOf(st) && LETTERS.indexOf(k) >= 0) pick(k);
   else if (ev.key === 'Enter' && st.t === 'q' && !st.d && !answerOf(st)) submitPick();
   else if (ev.key === 'Enter' && (st.t !== 'q' || answerOf(st))) advance();
+});
+var tlTimer = 0;
+window.addEventListener('resize', function () {
+  clearTimeout(tlTimer);
+  tlTimer = setTimeout(function () { if (S.ready && S.tab === 'progress' && !S.sess && TL.narrow !== (window.innerWidth < 600)) render(); }, 150);
+});
+document.addEventListener('keydown', function (ev) {
+  var g = ev.target && ev.target.getAttribute && ev.target.getAttribute('data-a') === 'tlmark' ? ev.target : null;
+  if (g && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); g.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
 });
 window.addEventListener('online', function () { S.err = ''; sync(); });
 document.addEventListener('visibilitychange', function () {
@@ -1595,14 +1981,58 @@ function startDemo() {
   S.log = [];
   S.local = { progress: {}, state: null, quizzes: [{ module: '4.1', name: 'Module 1: Sample module', bank: '20', status: 'Lessons in progress', score: '', correct: '', attempted: '', notes: '' }], packsHash: '', lastPull: '', serverState: { 'Total outcomes': '1' } };
   S.outbox = { events: [], progress: {}, state: null, quizzes: {}, notes: [] };
+  S.board = { data: demoBoard(today()), fetchedAt: Date.now() }; S.boardErr = '';
   index(); S.tab = 'today'; render();
+}
+
+// Invented board for the sample data, relative to today. Never stored.
+function demoBoard(t) {
+  var D = function (n) { return addDays(t, n); }, L = 'ABCDEFGHIJ'.split(''), pk = 1;
+  var mk = function (n, kind, line, p, fin, bef, aft, rb, ra, sn, note) { p = p == null ? null : p * pk; return { date: D(n), kind: kind, line: line, p: p == null ? '' : Math.round(p * 10) / 10, pi: p == null ? '' : Math.round(p), finish: fin ? D(fin) : '', before: bef, after: aft, rateBefore: rb, rateAfter: ra, snapped: sn, note: note }; };
+  var rows = [], T = { outcomes: 0, modules: 0, topics: 0, packsBuilt: 0, outcomesWithPacks: 0, packsDone: 0, packsExpected: 0, packsLeft: 0 };
+  L.forEach(function (c, i) {
+    var mods = 2 + (i % 2), exp = 0, done = 0, built = 0, outc = 0, mrows = [];
+    for (var k = 1; k <= mods; k++) {
+      var e = 2 + ((i + k) % 3), dn = Math.min(e, (i * 2 + k) % 4), b = Math.min(e + 1, dn + 1 + (k % 2)), oc = e + 2;
+      exp += e; done += dn; built += b; outc += oc;
+      mrows.push({ level: 'Module', id: (i + 1) + '.' + k, vol: 'Vol ' + (1 + (i >> 1)), topic: 'Topic ' + c, name: 'Module ' + c + k, cls: '', note: '', outcomes: oc, built: b, expected: e, done: dn, left: Math.max(0, e - dn), pct: e ? Math.round(dn / e * 100) / 100 : 0, est: Math.round(e * 100 / 40) / 100 });
+    }
+    rows.push({ level: 'Topic', id: 'V' + (i + 1), vol: 'Vol ' + (1 + (i >> 1)), topic: 'Topic ' + c, name: 'Topic ' + c, cls: i % 3 ? 'Core' : 'Light', note: 'Invented note for Topic ' + c + '.', outcomes: outc, built: built, expected: exp, done: done, left: Math.max(0, exp - done), pct: exp ? Math.round(done / exp * 100) / 100 : 0, est: Math.round(exp * 100 / 40) / 100 });
+    mrows.forEach(function (r) { rows.push(r); });
+    T.outcomes += outc; T.modules += mods; T.topics++; T.packsBuilt += built; T.outcomesWithPacks += Math.round(outc * 0.7); T.packsDone += done; T.packsExpected += exp; T.packsLeft += Math.max(0, exp - done);
+  });
+  // The marks' packs-left figures follow the demo totals, so the lines meet the numbers shown in the rows.
+  pk = (T.packsLeft + 3) / 113;
+  var marks = [
+    mk(-20, 'start', 'both', 140, 149, null, 3, null, 0.9, null, 'ledger begins'),
+    mk(-18, 'quiz', '-', null, 0, null, null, null, null, null, 'quiz day'),
+    mk(-13, 'weekly', 'min', 128, 149, 3, 3, 0.9, 0.9, null, ''),
+    mk(-13, 'weekly', 'target', 128, 89, 4, 4, 1.4, 1.4, null, ''),
+    mk(-11, 'quiz', '-', null, 0, null, null, null, null, null, 'quiz day'),
+    mk(-9, 'snap', 'both', 121, 149, 3, 4, 0.9, 1, 1, '1 folded in'),
+    mk(-6, 'weekly', 'min', 118, 149, 4, 4, 1, 1, null, ''),
+    mk(-6, 'weekly', 'target', 118, 89, 4, 4, 1.5, 1.5, null, ''),
+    mk(-4, 'dates', 'both', 116, 149, 4, 4, 1, 1, null, 'finish-by dates entered'),
+    mk(-3, 'weekly', 'min', 113, 149, 4, 3, 1, 1, null, ''),
+    mk(-3, 'weekly', 'target', 113, 89, 5, 4, 1.6, 1.6, null, ''),
+    mk(-1, 'quiz', '-', null, 0, null, null, null, null, null, 'quiz day')
+  ];
+  return {
+    version: '1.3.0', today: t, now: t + ' 09:40:00', refreshed: false,
+    pace: { status: 'ok', today: t, owedToday: 2, minToday: 3, targetToday: 4, pileTotal: 2, pile: [[D(-3), D(2), 1], [D(-1), D(4), 1]], streak: 9, streakAtRisk: false, longestStreak: 12, keptThisMonth: 5,
+      minRate: 2.4, targetRate: 3.1, targetOn: true, laterDaysLeft: 150, earlierDaysLeft: 90, behindLater: 6, behindEarlier: 5.5, lastRebase: null, decidedThrough: t, updated: t + ' 09:40:00', hash: '', sessionsToday: 1 },
+    settings: { on: true, start: D(-20), laterBy: D(149), laterOpens: D(150), earlierBy: D(89), earlierOpens: D(90), decideBy: D(30), booked: false },
+    doneStatuses: ['learned', 'mastered'], marks: marks,
+    curriculum: { rows: rows, totals: { outcomes: T.outcomes, modules: T.modules, topics: T.topics, packsBuilt: T.packsBuilt, outcomesWithPacks: T.outcomesWithPacks, packsDone: T.packsDone, ratio: 1.2, packsExpected: T.packsExpected, packsLeft: T.packsLeft, estShare: 0.4, edition: 'Sample edition', unmappedPacks: 0, unmappedProgress: 0 } },
+    notes: { pace: '', settings: '', marks: '', curriculum: '', totals: '' }
+  };
 }
 
 /* ---------- start ---------- */
 
 applyTheme();
-Promise.all([idb.get('packs'), idb.get('cheat'), idb.get('log')]).then(function (v) {
-  S.packs = v[0] || []; S.cheat = v[1] || []; S.log = v[2] || [];
+Promise.all([idb.get('packs'), idb.get('cheat'), idb.get('log'), idb.get('board')]).then(function (v) {
+  S.packs = v[0] || []; S.cheat = v[1] || []; S.log = v[2] || []; S.board = v[3] && v[3].data ? v[3] : null;
   index();
   // A session left open (the app was closed mid-question) carries on where it was.
   if (S.sess && (!S.sess.steps || !S.sess.steps.length)) S.sess = null;

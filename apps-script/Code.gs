@@ -34,9 +34,15 @@
  *   on every push sync and from the menu item Update pace; the read-only action pace returns the Pace Now block. Pace Marks holds the decisions already made
  *   (each with the figures it used), so a replay of the whole log gives the same rows. paceCompute_ is a pure function; paceRun_ is the only one that reads or writes sheets.
  *
+ * App screens (version 1.3.0)
+ *   The read-only action board gives the app what its Today and Progress screens show in one call: the Pace Now block plus today's session count, the pace settings (with the day each
+ *   window opens), the done statuses, the Pace Marks (at most 60), and the Curriculum Rollup rows and totals. The app calls it after every sync. With refresh true it first runs the same
+ *   ledger run a push does (the only write, and it makes no new tab); without it nothing is written. Each part is read on its own, so a part that fails comes back null with a short
+ *   text in notes and never fails the call. Outcome statements, Pace Days rows, weights and cure days are never sent.
+ *
  * No names, links or content live in this file. The key lives in the script properties.
  */
-var VERSION_ = '1.2.0';
+var VERSION_ = '1.3.0';
 var MAX_BODY_ = 400000;
 var T_ = { state: 'Lesson State', packs: 'Lesson Packs', prog: 'Lesson Progress', log: 'Lesson Log', quiz: 'Lesson Quizzes', cheat: 'Lesson Cheat Sheet', dev: 'Notification Devices' };
 var PACK_HEAD_ = ['ID', 'Seq', 'Use', 'Text (teach card or question)', 'A', 'B', 'C', 'Answer', 'Why', 'Source', 'Why A', 'Why B', 'Why C'];
@@ -1139,6 +1145,168 @@ function ensurePaceTabs_() {
   for (i = 0; i < PACE_NOW_.length; i++) if (!s_(nv[i][0])) now.getRange(i + 2, 1).setValue(PACE_NOW_[i][1]);
 }
 
+/* ---------- app screens: board ---------- */
+
+/** The payload is kept under this many characters; see boardFit_. */
+var BOARD_MAX_ = 350000;
+/** Label in Curriculum Q1:R20, key, kind (n number, s share, t text, c count of IDs). The ratio label is matched by its start. */
+var BOARD_TOTALS_ = [
+  ['outcomes', 'outcomes', 'n'], ['modules', 'modules', 'n'], ['topics', 'topics', 'n'], ['packs built', 'packsBuilt', 'n'], ['outcomes with packs', 'outcomesWithPacks', 'n'],
+  ['packs done', 'packsDone', 'n'], ['packs expected', 'packsExpected', 'n'], ['packs left', 'packsLeft', 'n'], ['estimated share of expected', 'estShare', 's'],
+  ['edition', 'edition', 't'], ['unmapped pack ids', 'unmappedPacks', 'c'], ['unmapped progress ids', 'unmappedProgress', 'c']
+];
+/** Header (trimmed, lower case, single spaced) and key of each Curriculum Rollup column the app uses. */
+var BOARD_COLS_ = [
+  ['level', 'level'], ['id', 'id'], ['volume', 'vol'], ['topic', 'topic'], ['name', 'name'], ['2027 status', 'note'], ['2027 class', 'cls'], ['outcomes', 'outcomes'], ['packs built', 'built'],
+  ['packs expected', 'expected'], ['packs done', 'done'], ['packs left', 'left'], ['done %', 'pct'], ['estimated share', 'est']
+];
+
+/** A number, rounded to two places; blank or text that is not a number gives null. */
+function boardNum_(v) {
+  if (typeof v === 'number') return isFinite(v) ? paceR2_(v) : null;
+  var t = s_(v).replace(/,/g, '');
+  return t === '' || isNaN(Number(t)) ? null : paceR2_(Number(t));
+}
+/** A share as 0..1: 42, 0.42 and "42%" all give 0.42. */
+function boardShare_(v) {
+  var t = s_(v).replace(/,/g, ''), n;
+  if (typeof v === 'number') n = v;
+  else if (/%$/.test(t)) n = Number(t.slice(0, -1)) / 100;
+  else n = t === '' ? NaN : Number(t);
+  if (isNaN(n) || !isFinite(n)) return null;
+  return paceR2_(n > 1.000001 ? n / 100 : n);
+}
+/** How many IDs a cell lists: a number as it is; blank, none or 0 is 0; else the words split on commas and spaces. */
+function boardCount_(v) {
+  if (typeof v === 'number') return isFinite(v) && v > 0 ? Math.floor(v) : 0;
+  var t = s_(v);
+  if (t === '' || /^(none|0)$/i.test(t)) return 0;
+  if (/^\d+$/.test(t)) return Number(t);
+  return t.split(/[,\s]+/).filter(function (x) { return x; }).length;
+}
+function boardKey_(v) { return s_(v).toLowerCase().replace(/\s+/g, ' '); }
+
+/** Today's Sessions from the last row of Pace Days (columns A to D); null when that row is not today. */
+function boardSessionsToday_(today) {
+  var sh = sheet_(PACE_T_.days), last = sh.getLastRow();
+  if (!today || last < 2) return null;
+  var r = sh.getRange(last, 1, 1, 4).getValues()[0];
+  return day_(r[0]) === today ? boardNum_(r[3]) : null;
+}
+/** The pace settings the app shows. Each window is one opens day: the day after its finish-by date. */
+function boardSettings_(st) {
+  return {
+    on: st.on, start: st.start, laterBy: st.laterBy, laterOpens: st.laterBy ? ymdAdd_(st.laterBy, 1) : null,
+    earlierBy: st.earlierBy, earlierOpens: st.earlierBy ? ymdAdd_(st.earlierBy, 1) : null, decideBy: st.decideBy, booked: st.booked
+  };
+}
+/** Pace Marks as the ledger reads them, plus the note. Over 60: the newest re-base mark of each line is always kept, then the newest other marks, then older weekly ones; ascending by date. */
+function boardMarks_() {
+  var sh = sheet_(PACE_T_.marks), last = sh.getLastRow(), all = [];
+  if (last >= 2) sh.getRange(2, 1, last - 1, PACE_MARKS_HEAD_.length).getValues().forEach(function (r) {
+    var date = day_(r[0]), kind = s_(r[1]);
+    if (!date || !kind) return;
+    function num(v) { return s_(v) === '' || isNaN(Number(v)) ? '' : Number(v); }
+    all.push({ date: date, kind: kind, line: s_(r[2]), p: num(r[3]), pi: num(r[4]), finish: isDate_(r[5]) ? day_(r[5]) : s_(r[5]), before: num(r[6]), after: num(r[7]), rateBefore: num(r[8]), rateAfter: num(r[9]), snapped: num(r[10]), note: s_(r[11]).slice(0, 80), n: all.length });
+  });
+  function byDate(a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : a.n - b.n); }
+  all.sort(byDate);
+  if (all.length > 60) {
+    // First the newest re-base mark (start, snap, weekly or dates) of each line, so every line keeps its anchor; then the newest other marks; then older weekly ones.
+    var keep = {}, count = 0, lines = {};
+    function isBase(m) { var k = m.kind.toLowerCase(); return k === 'start' || k === 'snap' || k === 'weekly' || k === 'dates'; }
+    function take(m) { if (!keep[m.n]) { keep[m.n] = true; count++; } }
+    for (var i = all.length - 1; i >= 0; i--) {
+      var ln = all[i].line.toLowerCase();
+      if (isBase(all[i]) && !lines[ln]) { lines[ln] = true; take(all[i]); }
+    }
+    for (var j = all.length - 1; j >= 0 && count < 60; j--) if (!keep[all[j].n] && all[j].kind.toLowerCase() !== 'weekly') take(all[j]);
+    for (var w = all.length - 1; w >= 0 && count < 60; w--) if (!keep[all[w].n]) take(all[w]);
+    all = all.filter(function (m) { return keep[m.n]; });
+  }
+  return all.map(function (m) { delete m.n; return m; });
+}
+/** The labelled totals in Curriculum Q1:R20, whitelisted labels only. Columns A to O are never read. */
+function boardTotals_() {
+  var v = sheet_('Curriculum').getRange(1, 17, 20, 2).getValues(), t = {}, found = 0;
+  BOARD_TOTALS_.forEach(function (k) { t[k[1]] = null; });
+  t.ratio = null;
+  v.forEach(function (r) {
+    var label = boardKey_(r[0]), key = null, kind = 'n';
+    if (!label) return;
+    if (label.indexOf('estimate ratio') === 0) key = 'ratio';
+    else BOARD_TOTALS_.forEach(function (k) { if (k[0] === label) { key = k[1]; kind = k[2]; } });
+    if (!key) return;
+    found++;
+    t[key] = kind === 's' ? boardShare_(r[1]) : (kind === 't' ? s_(r[1]).slice(0, 40) : (kind === 'c' ? boardCount_(r[1]) : boardNum_(r[1])));
+  });
+  if (!found) throw new Error('Curriculum totals were not found in Q1:R20');
+  if (t.packsLeft === null) {
+    var rng = SpreadsheetApp.getActiveSpreadsheet().getRangeByName('CurrPacksLeft');
+    if (rng) t.packsLeft = boardNum_(rng.getValue());
+  }
+  return t;
+}
+/** Topic and Module rows of the Curriculum Rollup, columns found by header name. At most 300 rows. */
+function boardRollup_() {
+  var sh = sheet_('Curriculum Rollup'), width = Math.min(26, sh.getMaxColumns()), at = {}, missing = [];
+  sh.getRange(1, 1, 1, width).getDisplayValues()[0].forEach(function (h, i) {
+    var name = boardKey_(h);
+    BOARD_COLS_.forEach(function (c) { if (c[0] === name && !(c[1] in at)) at[c[1]] = i; });
+  });
+  ['level', 'id', 'expected', 'done'].forEach(function (k) { if (!(k in at)) missing.push(k === 'expected' ? 'packs expected' : (k === 'done' ? 'packs done' : k)); });
+  if (!('name' in at) && !('topic' in at)) missing.push('name or topic');
+  if (missing.length) throw new Error('Curriculum Rollup is missing columns: ' + missing.join(', '));
+  var last = sh.getLastRow(), n = Math.min(300, last - 1), rows = [];
+  if (n < 1) return rows;
+  var shown = sh.getRange(2, 1, n, width).getDisplayValues(), vals = sh.getRange(2, 1, n, width).getValues();
+  function text(i, k, cap) { return k in at ? s_(shown[i][at[k]]).slice(0, cap) : ''; }
+  function num(i, k) { return k in at ? boardNum_(vals[i][at[k]]) : null; }
+  function share(i, k) { return k in at ? boardShare_(vals[i][at[k]]) : null; }
+  for (var i = 0; i < n; i++) {
+    var lv = text(i, 'level', 20).toLowerCase(), id = id_(text(i, 'id', 20));
+    if ((lv !== 'topic' && lv !== 'module') || !id) continue;
+    rows.push({
+      level: lv === 'topic' ? 'Topic' : 'Module', id: id, vol: text(i, 'vol', 40), topic: text(i, 'topic', 80), name: text(i, 'name', 120), cls: text(i, 'cls', 30), note: lv === 'topic' ? text(i, 'note', 600) : '',
+      outcomes: num(i, 'outcomes'), built: num(i, 'built'), expected: num(i, 'expected'), done: num(i, 'done'), left: num(i, 'left'), pct: share(i, 'pct'), est: share(i, 'est')
+    });
+  }
+  return rows;
+}
+/** Keeps the payload under BOARD_MAX_: drops row notes, then module rows, then all but the newest 20 marks. */
+function boardFit_(res) {
+  function over() { return JSON.stringify(res).length > BOARD_MAX_; }
+  function say(text) { if (!res.notes.curriculum) res.notes.curriculum = text; }
+  if (over() && res.curriculum) { res.curriculum.rows.forEach(function (r) { r.note = ''; }); say('Row notes were left out to keep the answer small.'); }
+  if (over() && res.curriculum) { res.curriculum.rows = res.curriculum.rows.filter(function (r) { return r.level === 'Topic'; }); say('Module rows were left out to keep the answer small.'); }
+  if (over()) res.marks = res.marks.slice(-20);
+  return res;
+}
+/** One call for the app screens. Read only, except that refresh true first runs the same ledger run a push does. */
+function board_(body) {
+  var refreshed = !!(body && body.refresh === true), st = null;
+  if (refreshed) paceAfterSync_();
+  var res = {
+    version: VERSION_, tz: SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), today: Utilities.formatDate(new Date(), SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone(), 'yyyy-MM-dd'), now: nowText_(), refreshed: refreshed,
+    pace: null, settings: null, doneStatuses: [], marks: [], curriculum: null, notes: { pace: '', settings: '', marks: '', curriculum: '', totals: '' }
+  };
+  function part(key, fn) { try { fn(); } catch (err) { res.notes[key] = detail_(err && err.message ? err.message : err) || 'unavailable'; } }
+  part('pace', function () {
+    var p = paceBlock_(), n = null;
+    try { n = boardSessionsToday_(p.today); } catch (err) { n = null; }
+    p.sessionsToday = n;
+    res.pace = p;
+  });
+  part('settings', function () { st = paceSettings_(); res.settings = boardSettings_(st); res.doneStatuses = paceDone_(st); });
+  part('marks', function () { res.marks = boardMarks_(); });
+  part('curriculum', function () {
+    var rows = boardRollup_(), totals = null;
+    try { totals = boardTotals_(); } catch (err) { res.notes.totals = detail_(err && err.message ? err.message : err); }
+    res.curriculum = { rows: rows, totals: totals };
+  });
+  return boardFit_(res);
+}
+
 /* ---------- web app ---------- */
 
 function out_(obj) { return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON); }
@@ -1161,6 +1329,7 @@ function doPost(e) {
       case 'unsubscribe': return out_({ ok: true, data: { removed: dropDevice_(s_(body.endpoint)) } });
       case 'pushtest': return out_({ ok: true, data: pushTest_() });
       case 'pace': return out_({ ok: true, data: paceBlock_() });
+      case 'board': return out_({ ok: true, data: board_(body) });
       default: return out_({ ok: false, error: 'Unknown action' });
     }
   } catch (err) {

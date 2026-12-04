@@ -31,6 +31,15 @@ function makeEnv(opts) {
         const api = {
           getValues() { state.calls.reads++; return read(); },
           getValue() { state.calls.reads++; return read()[0][0]; },
+          // what the sheet shows: text as typed, numbers as text, dates as YYYY-MM-DD in the test zone
+          getDisplayValues() {
+            state.calls.reads++;
+            return read().map(row => row.map(x => {
+              if (x == null) return '';
+              if (x instanceof Date) { const m = new Date(x.getTime() + 8 * 3600 * 1000); return m.getUTCFullYear() + '-' + String(m.getUTCMonth() + 1).padStart(2, '0') + '-' + String(m.getUTCDate()).padStart(2, '0'); }
+              return String(x);
+            }));
+          },
           setValues(v) { state.calls.writes++; return write(v); },
           setValue(x) { state.calls.writes++; return write([[x]]); },
           clearContent() { grow(Math.min(r + nr - 1, sh.rows.length), 1); for (let i = r - 1; i < Math.min(r - 1 + nr, sh.rows.length); i++) for (let j = c - 1; j < c - 1 + nc; j++) if (sh.rows[i][j] !== undefined) sh.rows[i][j] = ''; return api; },
