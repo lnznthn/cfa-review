@@ -139,6 +139,13 @@ with sync_playwright() as p:
     check(pg.inner_text('nav .tabn') == str(owed0), 'Today tab pill shows the number')
     check(pg.is_visible('text=' + gap_text(behind0 - owed0, 'minimum', owed0)), 'gap line on Today: ' + gap_text(behind0 - owed0, 'minimum', owed0))
     check(pg.is_visible('text=Arrears:') and pg.is_visible('text=Streak'), 'arrears and streak show on Today')
+    head = pg.inner_text('section.pace .big').replace('\n', ' ')
+    check(head == '%d owed today' % owed0, 'Today headline states what is owed: %r' % head)
+    check(re.search(r'^\d+ of \d+ done$', pg.inner_text('section.pace').replace('\n\n', '\n'), re.M) is not None and 'still owed today against' not in pg.inner_text('section.pace'), 'Today shows the progress line "<done> of <min> done" and not the old sentence')
+    gapin = pg.evaluate("""() => { var ps = Array.from(document.querySelectorAll('section.pace p')), g = ps.filter(function (p) { return /minimum line/.test(p.textContent); })[0], sk = ps.filter(function (p) { return /^Streak/.test(p.textContent); })[0];
+      var blk = sk && sk.closest('.pdiv'), big = document.querySelector('section.pace .big');
+      return { found: !!g, inStreak: !!(g && blk && blk.contains(g)), streakHasGap: !!(blk && /minimum line|behind/.test(blk.textContent)), after: !!(g && (big.compareDocumentPosition(g) & 4)), before: !!(g && blk && (g.compareDocumentPosition(blk) & 4)) }; }""")
+    check(gapin['found'] and not gapin['inStreak'] and not gapin['streakHasGap'] and gapin['after'] and gapin['before'], 'pace-gap line sits under the headline, outside the streak block: %s' % gapin)
     pg.click('nav >> text=Progress')
     g1 = rnd(behind0 - owed0)
     want = 'Later window: ' + ('%d pack%s behind the minimum line.' % (g1, '' if g1 == 1 else 's') if g1 >= 1 else '%d pack%s ahead of the minimum line.' % (-g1, '' if g1 == -1 else 's') if g1 <= -1 else 'on the minimum line.')
@@ -178,6 +185,47 @@ with sync_playwright() as p:
     ctx.unroute('https://script.google.com/**'); ctx.route('https://script.google.com/**', relay)
     pg.reload(); pg.wait_for_selector('text=Synced', timeout=10000); pg.wait_for_selector('section.pace .big', timeout=8000)
     check(last_badge(pg) == owed0, 'fresh figures bring the badge back')
+    # Timeline at phone widths: window labels apart and inside the chart, tap zones at least 24 by 24, one per cluster, never overlapping, at most two mark rows
+    TLBOX = """() => { var svg = document.querySelector('svg.tl'), sb = svg.getBoundingClientRect(), R = function (e) { var r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+      var labs = Array.from(svg.querySelectorAll('text')).filter(function (t) { return /^(Earlier|Later) window/.test(t.textContent); }).map(R);
+      return { svg: [sb.left, sb.top, sb.right, sb.bottom], labs: labs, hits: Array.from(svg.querySelectorAll('rect.hit')).map(R), ys: Array.from(svg.querySelectorAll('.mkg')).map(function (g) { var r = g.getBoundingClientRect(); return (r.top + r.bottom) / 2; }) }; }"""
+    inter = lambda a, b: a[0] < b[2] - 0.01 and b[0] < a[2] - 0.01 and a[1] < b[3] - 0.01 and b[1] < a[3] - 0.01
+    for w in (320, 375, 390, 1280):
+        pg.set_viewport_size({'width': w, 'height': 844}); pg.click('nav >> text=Today'); pg.click('nav >> text=Progress'); pg.wait_for_selector('svg.tl')
+        bx = pg.evaluate(TLBOX)
+        inside = all(l[0] >= bx['svg'][0] - 0.01 and l[2] <= bx['svg'][2] + 0.01 and l[1] >= bx['svg'][1] - 0.01 and l[3] <= bx['svg'][3] + 0.01 for l in bx['labs'])
+        check(len(bx['labs']) == 2 and not inter(bx['labs'][0], bx['labs'][1]) and inside, 'timeline at %d px: the two window labels do not touch and lie inside the chart: %s' % (w, bx['labs']))
+        check(len(bx['hits']) >= 1 and all(h[2] - h[0] >= 24 and h[3] - h[1] >= 24 for h in bx['hits']), 'timeline at %d px: every mark hit box is at least 24 by 24 (smallest %s)' % (w, [round(min(h[2] - h[0] for h in bx['hits']), 1), round(min(h[3] - h[1] for h in bx['hits']), 1)]))
+        check(not any(inter(a, b) for i, a in enumerate(bx['hits']) for b in bx['hits'][i + 1:]), 'timeline at %d px: no two cluster hit boxes overlap' % w)
+        ys = sorted(bx['ys']); rowsn = 1 + sum(1 for a, b in zip(ys, ys[1:]) if b - a > 6)
+        check(len(ys) >= 1 and rowsn <= 2, 'timeline at %d px: the marks strip is at most two rows (%d)' % (w, rowsn))
+    # Tapping a cluster lists every mark in it, in date order; a lone mark lists one
+    MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    key = lambda t: (MON.index(t.split()[1]), int(t.split()[0]))
+    pg.set_viewport_size({'width': 390, 'height': 844}); pg.click('nav >> text=Today'); pg.click('nav >> text=Progress'); pg.wait_for_selector('svg.tl')
+    labs = pg.locator('svg.tl [data-a=tlmark]').evaluate_all('els => els.map(e => e.getAttribute("aria-label"))')
+    multi = [i for i, l in enumerate(labs) if re.match(r'^\d+ marks, ', l)]
+    check(len(multi) >= 1 and all(re.match(r'^\d+ marks, \d+( to \d+)? [A-Z][a-z]{2}$|^\d+ marks, \d+ [A-Z][a-z]{2} to \d+ [A-Z][a-z]{2}$', labs[i]) for i in multi), 'a cluster names its count and dates: %s' % labs)
+    pg.locator('svg.tl [data-a=tlmark]').nth(multi[0]).click(force=True)
+    lines = pg.locator('.tldet p').all_text_contents(); cnt = int(labs[multi[0]].split()[0])
+    check(len(lines) == cnt and cnt >= 2 and [key(l) for l in lines] == sorted(key(l) for l in lines), 'a cluster of %d marks shows %d detail lines in date order: %s' % (cnt, len(lines), lines))
+    pg.screenshot(path='shots/timeline-cluster-open.png')
+    pg.set_viewport_size({'width': 1280, 'height': 900}); pg.click('nav >> text=Today'); pg.click('nav >> text=Progress'); pg.wait_for_selector('svg.tl')
+    labs = pg.locator('svg.tl [data-a=tlmark]').evaluate_all('els => els.map(e => e.getAttribute("aria-label"))')
+    lone = [i for i, l in enumerate(labs) if not re.match(r'^\d+ marks, ', l)]
+    check(len(lone) >= 1, 'at 1280 px there is a lone mark: %s' % labs)
+    pg.evaluate('S.tlSel = null; render();')
+    pg.locator('svg.tl [data-a=tlmark]').nth(lone[0]).click(force=True)
+    check(pg.locator('.tldet p').count() == 1 and 'Select a mark' not in pg.inner_text('.tldet'), 'a lone mark shows exactly one detail line: %s' % pg.locator('.tldet p').all_text_contents())
+    # Lone marks (far apart) keep a 24 by 24 hit box at every width, including 740 to 899 px where the page column is narrower than on a desktop
+    pg.evaluate("window.__marks0 = S.board.data.marks; S.board.data.marks = [{ date: addDays(today(), 3), kind: 'weekly', line: 'min' }, { date: addDays(today(), 45), kind: 'weekly', line: 'min' }]; S.tlSel = null;")
+    lonesz = {}
+    for w in (760, 800, 820, 880, 900):
+        pg.set_viewport_size({'width': w, 'height': 900}); pg.click('nav >> text=Today'); pg.click('nav >> text=Progress'); pg.wait_for_selector('svg.tl')
+        lonesz[w] = pg.evaluate("Array.from(document.querySelectorAll('svg.tl rect.hit')).map(function (r) { var b = r.getBoundingClientRect(); return [Math.round(b.width * 10) / 10, Math.round(b.height * 10) / 10]; })")
+    check(all(len(v) == 2 and all(x[0] >= 24 and x[1] >= 24 for x in v) for v in lonesz.values()), 'two lone marks keep a hit box of at least 24 by 24 at 760, 800, 820, 880 and 900 px: %s' % lonesz)
+    pg.evaluate("S.board.data.marks = window.__marks0; S.tlSel = null; render();")
+    pg.set_viewport_size({'width': 390, 'height': 844}); pg.click('nav >> text=Today')
     # paceView on its own
     UNIT = """() => {
       var t = '2031-03-11', P = function (o) { return Object.assign({ status: 'ok', today: t, minToday: 3, owedToday: 3, targetToday: null, behindLater: 5, pile: [] }, o); };
@@ -199,6 +247,17 @@ with sync_playwright() as p:
     check(u['c'] == [3, 2] and u['c2'] == [4, 1, 1], 'paceView: null sessionsToday falls back to minimum minus owed: %s %s' % (u['c'], u['c2']))
     check(u['d1'] == [['2031-03-05', 2]] and u['d2'] == 0, 'paceView: pile is paid oldest first: %s %s' % (u['d1'], u['d2']))
     check(u['e'] == 0, 'paceView: only the sheet\'s done statuses count on this device')
+    UNIT3 = """() => {
+      var t = '2031-03-11', P = function (o) { return Object.assign({ status: 'ok', today: t, minToday: 3, owedToday: 3, targetToday: null, behindLater: 5, pile: [], streak: 4, streakAtRisk: false }, o); };
+      var B = function (p) { return { data: { pace: p, doneStatuses: ['learned', 'mastered'], notes: {} }, fetchedAt: Date.now() }; };
+      var L = function (n) { var o = {}; for (var i = 0; i < n; i++) o['x' + i] = { learnedOn: t, status: 'Learned' }; return { progress: o, quizzes: [] }; };
+      var show = function (p, n) { var d = document.createElement('div'); d.innerHTML = viewPaceToday(paceView(B(p), L(n), [], t)); return [d.querySelector('.big').textContent, d.querySelector('.big + p').textContent, d.textContent.indexOf('still owed today against') < 0]; };
+      return { owed: show(P({ sessionsToday: 1, owedToday: 2 }), 0), met: show(P({ sessionsToday: 3, owedToday: 0 }), 0), none: show(P({ minToday: 0, owedToday: 0, sessionsToday: 0 }), 0) };
+    }"""
+    u3 = pg.evaluate(UNIT3)
+    check(u3['owed'] == ['2 owed today', '1 of 3 done', True], 'headline with something owed: %s' % u3['owed'])
+    check(u3['met'] == ['Minimum met', '3 of 3 done', True], 'headline with nothing owed: %s' % u3['met'])
+    check(u3['none'][0] == 'Minimum met' and u3['none'][1] == 'No minimum today.', 'headline with no minimum: %s' % u3['none'])
     UNIT2 = """() => {
       var t = '2031-03-11', out = {};
       var P = function (o) { return Object.assign({ status: 'ok', today: t, minToday: 3, owedToday: 3, targetToday: 4, targetOn: true, behindLater: 7, behindEarlier: 9, pile: [], sessionsToday: 0, streak: 4, streakAtRisk: false }, o); };
@@ -223,11 +282,12 @@ with sync_playwright() as p:
       out.tgt = lt && lt.length === 3 ? [lt[1][0] === tx, lt[1][1], yOf(r1.ser.end + v1.gapEarlier)] : lt;
       out.end = lm ? [lm[2][1], yOf(100)] : null;
       // 2: marks keep their own x, same-day marks merge, rows stack, hit zones are 24 wide
-      var gs = Array.prototype.slice.call(r1.svg.querySelectorAll('[data-a=tlmark]'));
+      var gs = Array.prototype.slice.call(r1.svg.querySelectorAll('.mkg'));
+      var hs = Array.prototype.slice.call(r1.svg.querySelectorAll('rect.hit'));
       out.nm = gs.length;
-      out.xs = gs.map(function (g) { var r = g.querySelector('rect.hit'); return Number(r.getAttribute('x')) + Number(r.getAttribute('width')) / 2; });
-      out.tx = tx; out.w = gs.map(function (g) { return Number(g.querySelector('rect.hit').getAttribute('width')); });
-      out.h = gs.map(function (g) { return Number(g.querySelector('rect.hit').getAttribute('height')); });
+      out.xs = gs.map(function (g) { return Number(g.getAttribute('data-x')); });
+      out.tx = tx; out.w = hs.map(function (r) { return Number(r.getAttribute('width')); });
+      out.h = hs.map(function (r) { return Number(r.getAttribute('height')); });
       out.titles = gs.map(function (g) { return g.querySelector('title').textContent; });
       out.vb = r1.svg.getAttribute('viewBox');
       out.late = gs.length ? Math.max.apply(null, out.xs) <= tx + 0.06 : null;
@@ -256,7 +316,7 @@ with sync_playwright() as p:
     check(u2['g1'] == [4, 5] and u2['min'][0] is True and abs(u2['min'][1] - u2['min'][2]) < 0.11 and abs(u2['min'][1] - u2['min'][3]) > 0.5, 'timeline: minimum line passes through done + gap (not done + behind): %s' % u2['min'])
     check(u2['tgt'][0] is True and abs(u2['tgt'][1] - u2['tgt'][2]) < 0.11, 'timeline: target line today point equals series end + gap: %s' % u2['tgt'])
     check(abs(u2['end'][0] - u2['end'][1]) < 0.11, 'timeline: lines end at done + packs left: %s' % u2['end'])
-    check(u2['nm'] == 5 and u2['late'] and all(w == 24 for w in u2['w']) and all(h >= 24 for h in u2['h'][:1]), 'timeline: marks keep their dates (none past Today), same-day marks merge into %s groups, hit zones 24 wide: %s' % (u2['nm'], u2['xs']))
+    check(u2['nm'] == 5 and u2['late'] and all(w >= 24 for w in u2['w']) and all(h >= 24 for h in u2['h']), 'timeline: marks keep their dates (none past Today), same-day marks merge into %s groups, hit zones 24 wide: %s' % (u2['nm'], u2['xs']))
     check(any('weekly' in x and 'minimum line' in x and 'target line' in x for x in u2['titles']), 'timeline: a merged group joins its descriptions: %s' % u2['titles'][1])
     check(not any('0 →' in x for x in u2['l3'][:2]) and "that day's number 3." in u2['l3'][0] and '2 → 5' in u2['l3'][2], 'blank before/after cells give no "0 →": %s' % u2['l3'])
     check(u2['f'] == [3, 0, 5, 0, 2, 1], 'paceView: sessionsToday null falls back to min - owed, else max(min, this device): %s' % u2['f'])

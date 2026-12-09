@@ -82,7 +82,7 @@ Version 1.4.0 of the script (app 1.9.0) adds the reminders and five tabs. The st
 5. Fill in `Reminder Settings` and `Reminder Wording`.
 6. Optional: in Docket's sheet choose **Show connection code** from Docket's own menu and copy the code. In the study sheet choose **CFA Review > Reminders: link Docket**, paste it, then **Save** and **Test**.
 7. Choose **CFA Review > Reminders: what would go out now** and check the plan and the text. Then choose **CFA Review > Reminders: start timer**.
-8. Open the app once on each device with signal. It updates to 1.9.0.
+8. Open the app once on each device with signal. It updates to 1.9.1.
 
 ```json
 "oauthScopes": [
