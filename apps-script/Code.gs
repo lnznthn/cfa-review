@@ -41,7 +41,7 @@
  *   text in notes and never fails the call. Outcome statements, Pace Days rows, weights and cure days are never sent.
  *
  * Reminders (version 1.4.0)
- *   A timer (remindTick, every five minutes, started from the menu) sends the study reminders. The owner sets the sending window, the times and the wording in the Reminder Settings and
+ *   A timer (remindTick, every fifteen minutes, started from the menu) sends the study reminders. The owner sets the sending window, the times and the wording in the Reminder Settings and
  *   Reminder Wording tabs; an optional Reminder Plan tab lets a planning run set a day's times and wording. The decision for each run is a pure function (remindDecide_); the Reminder Log
  *   holds one row per reminder and the day's outcome. A reminder is held while a timed event of the default calendar is under way (read only, titles never read), and nothing is sent once the
  *   minimum is met. Optionally the script talks to Docket's web app (address and key kept in the script properties only): it can start the first ask once the item before the morning
@@ -49,7 +49,7 @@
  *
  * No names, links or content live in this file. The key lives in the script properties.
  */
-var VERSION_ = '1.4.0';
+var VERSION_ = '1.4.1';
 var MAX_BODY_ = 400000;
 var T_ = { state: 'Lesson State', packs: 'Lesson Packs', prog: 'Lesson Progress', log: 'Lesson Log', quiz: 'Lesson Quizzes', cheat: 'Lesson Cheat Sheet', dev: 'Notification Devices' };
 var PACK_HEAD_ = ['ID', 'Seq', 'Use', 'Text (teach card or question)', 'A', 'B', 'C', 'Answer', 'Why', 'Source', 'Why A', 'Why B', 'Why C'];
@@ -1361,7 +1361,7 @@ function doPost(e) {
 /* ---------- reminders: settings and plan ---------- */
 
 var REMIND_T_ = { set: 'Reminder Settings', word: 'Reminder Wording', plan: 'Reminder Plan', log: 'Reminder Log', dock: 'Docket Log' };
-var REMIND_EVERY_ = 5;
+var REMIND_EVERY_ = 15; // minutes between timer runs; the platform accepts only 1, 5, 10, 15 or 30 for everyMinutes
 var DOCKET_MAX_CALLS_ = 60;
 var DOCKET_MAX_MS_ = 1200000;
 var DOCKET_CODES_MS_ = 900000;

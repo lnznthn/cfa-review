@@ -82,7 +82,9 @@ Version 1.4.0 of the script (app 1.9.0) adds the reminders and five tabs. The st
 5. Fill in `Reminder Settings` and `Reminder Wording`.
 6. Optional: in Docket's sheet choose **Show connection code** from Docket's own menu and copy the code. In the study sheet choose **CFA Review > Reminders: link Docket**, paste it, then **Save** and **Test**.
 7. Choose **CFA Review > Reminders: what would go out now** and check the plan and the text. Then choose **CFA Review > Reminders: start timer**.
-8. Open the app once on each device with signal. It updates to 1.9.1.
+8. Open the app once on each device with signal. It updates to 1.9.2.
+
+Version 1.4.1 of the script (app 1.9.2) changes the reminder timer from every five minutes to every fifteen, so a day of timer runs stays far inside the platform's daily allowance for timer-driven scripts. Paste the new `apps-script/Code.gs`, deploy a new version, then choose **CFA Review > Reminders: start timer** again so the timer is re-created at the new interval. Starting it twice leaves one timer. `Last call minutes before end` must now be at least 15, and the plan's times must be at least 15 minutes before `Window end`.
 
 ```json
 "oauthScopes": [
@@ -123,7 +125,7 @@ Version 1.4.0 of the script adds reminders: notifications that the sheet's timer
 
 ### How a day goes
 
-- **The timer.** One timer calls the script every five minutes. A run outside the sending window does almost nothing and writes nothing. The times and the wording are read in the time zone of the spreadsheet, the same zone the pace ledger uses for today.
+- **The timer.** One timer calls the script every fifteen minutes, so a reminder can go out up to one interval after its planned time. A run outside the sending window does almost nothing and writes nothing. The times and the wording are read in the time zone of the spreadsheet, the same zone the pace ledger uses for today.
 - **The slots.** At the first run on or after `Window start`, the script makes the day's rows in `Reminder Log`, one per slot. Slot 1 is the first ask. Slots between are middle reminders. The last slot is the last call, a set number of minutes before `Window end`. A day has at least two and at most eight slots. The times come from `Reminder Plan` when it holds a valid set for the date, and otherwise from `Reminder Settings`.
 - **A send.** When a slot comes due, the script runs the pace ledger first, so the text and the number reflect any session already logged, including one written to the sheet without a sync. It then decides what to send, sends once to each device (at most ten) and records the result. A reminder is claimed in the log before it is sent and is never sent twice. A send that no device accepts is tried again on the next run, up to three tries, and then marked missed.
 - **Before and after the first session.** Until the day is kept, reminders use the Not kept wording. Once the day is kept, the rest use the Kept wording. The ledger decides what keeps a day: a finished pack, any answer in the log, or a quiz day. A reviews-only sitting therefore also switches the wording, while the icon number still counts only sessions.
@@ -139,7 +141,7 @@ Version 1.4.0 of the script adds reminders: notifications that the sheet's timer
 A planning run, for instance a scheduled chat task, may write the day's times and wording into `Reminder Plan`. The script only reads the last 300 rows.
 
 - One row per date and slot. The date is `yyyy-mm-dd`, the slot is a whole number and the time is `HH:MM`.
-- The rows of one date are taken as a set. The set is valid when the slots run from 1 upward with none missing or repeated, there are at least two and at most eight, the times strictly increase with the slot, and every time lies within the window and is at least the timer interval of five minutes before `Window end`, otherwise the date's set is rejected. Slot 1 is the first ask and the highest slot is the last call, which is never held.
+- The rows of one date are taken as a set. The set is valid when the slots run from 1 upward with none missing or repeated, there are at least two and at most eight, the times strictly increase with the slot, and every time lies within the window and is at least the timer interval of fifteen minutes before `Window end`, otherwise the date's set is rejected. Slot 1 is the first ask and the highest slot is the last call, which is never held.
 - If any row of a date fails, the whole date is rejected. The script then uses the times from `Reminder Settings` and writes `plan rejected:` and the reason in each log row of that day.
 - The title and body cells, one pair for Not kept and one for Kept, may be blank, and may use the placeholders below. A blank cell falls through to `Reminder Wording`, then to the built-in fallback.
 - The slot count and times are fixed when the day's log rows are made, at the first run on or after `Window start`, so the plan must be written before that. A plan written later is not used that day. The wording cells are read again at each send, so wording may be refined later in the day.
@@ -166,7 +168,7 @@ The labels in column A of `Reminder Settings` are read exactly as written; the N
 | Status | Written by the script: whether the settings are usable, or which labels are missing or wrong. It is rewritten only when its text changes. |
 | Docket link | Written by the script: linked, not linked, or the last problem. Never the address or the key. |
 
-The settings are usable when the times parse, the start is before the end, the last call falls after the start, the first ask falls from the start to before the last call, and the middle times increase strictly between the first ask and the last call, and there are at most six middle times. `Last call minutes before end` must be at least the timer interval of five minutes; a smaller value is reported as a settings problem. Otherwise the Status row reads `needs settings:` and the labels, and nothing is planned or sent.
+The settings are usable when the times parse, the start is before the end, the last call falls after the start, the first ask falls from the start to before the last call, and the middle times increase strictly between the first ask and the last call, and there are at most six middle times. `Last call minutes before end` must be at least the timer interval of fifteen minutes; a smaller value is reported as a settings problem. Otherwise the Status row reads `needs settings:` and the labels, and nothing is planned or sent.
 
 ### Reminder wording
 

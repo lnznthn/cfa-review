@@ -1071,7 +1071,7 @@ test('board: one call returns pace, settings, done statuses, marks and curriculu
   assert.strictEqual(env.state.calls.writes, 0, 'zero writes');
   assert.strictEqual(env.state.flushes, flushes);
   assert.deepStrictEqual(Object.keys(r.data).sort(), ['curriculum', 'doneStatuses', 'marks', 'notes', 'now', 'pace', 'refreshed', 'settings', 'today', 'tz', 'version']);
-  assert.strictEqual(r.data.version, '1.4.0');
+  assert.strictEqual(r.data.version, '1.4.1');
   assert.strictEqual(typeof r.data.tz, 'string');
   assert.strictEqual(r.data.tz, env.state.sheetTz || env.state.tz, 'the spreadsheet time zone');
   assert.strictEqual(r.data.today, '2031-03-11');
@@ -1354,8 +1354,8 @@ test('board: the added code uses none of the services Apps Script lacks, and onl
   assert.ok(src.indexOf('/* ---------- pace ledger ---------- */') < src.indexOf('/* ---------- app screens: board ---------- */'));
 });
 
-test('the version is 1.4.0', () => {
-  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.4.0');
+test('the version is 1.4.1', () => {
+  assert.strictEqual(fresh().post({ action: 'ping' }).data.version, '1.4.1');
 });
 test('Code.gs holds only syntax the Apps Script editor parses (no BigInt literals, arrows, backticks, let/const/class)', () => {
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
@@ -1819,7 +1819,7 @@ test('remind: timer start and stop', () => {
   env.ctx.remindStartFromMenu(); env.ctx.remindStartFromMenu();
   const mine = env.state.triggers.filter(t => t.getHandlerFunction() === 'remindTick');
   assert.strictEqual(mine.length, 1);
-  assert.deepStrictEqual([mine[0].handler, mine[0].minutes], ['remindTick', 5]);
+  assert.deepStrictEqual([mine[0].handler, mine[0].minutes], ['remindTick', 15]);
   assert.strictEqual(env.state.triggers.length, 2);
   assert.strictEqual(shown.length, 2);
   env.ctx.remindStopFromMenu();
@@ -2196,13 +2196,14 @@ test('remind: the last call and every plan time stay clear of the timer interval
   const put = o => { const m = Object.assign({}, RSET, o); return Object.keys(m).map(k => [k, m[k]]); };
   const bad = o => { const r = plain(PC.remindParse_(put(o))); return r.problems.concat(r.slotProblems); };
   assert.deepStrictEqual(bad({ 'Last call minutes before end': 4 }), ['Last call minutes before end']);
-  assert.deepStrictEqual(bad({ 'Last call minutes before end': 5 }), []);
+  assert.deepStrictEqual(bad({ 'Last call minutes before end': 14 }), ['Last call minutes before end']);
+  assert.deepStrictEqual(bad({ 'Last call minutes before end': 15 }), []);
   const note = plain(PC.REMIND_SET_).find(r => r[0] === 'lastMin')[3];
   assert.ok(/timer/.test(note) && !/\d{1,2}:\d{2}/.test(note));
   const pr = (slot, time) => ({ date: RDAY, slot, time });
-  const near = plain(PC.remindDayPlan_(CFG0(), [pr('1', '07:00'), pr('2', '21:31')], RDAY));
+  const near = plain(PC.remindDayPlan_(CFG0(), [pr('1', '07:00'), pr('2', '21:21')], RDAY));
   assert.deepStrictEqual([near.source, near.problem], ['settings', 'plan rejected: a time is too close to the window end']);
-  assert.strictEqual(plain(PC.remindDayPlan_(CFG0(), [pr('1', '07:00'), pr('2', '21:30')], RDAY)).source, 'plan');
+  assert.strictEqual(plain(PC.remindDayPlan_(CFG0(), [pr('1', '07:00'), pr('2', '21:20')], RDAY)).source, 'plan');
 });
 
 test('remind: a calendar hold that runs past the window end is held once and closed by the window', async () => {
