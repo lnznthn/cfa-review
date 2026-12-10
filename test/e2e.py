@@ -189,6 +189,8 @@ with sync_playwright() as p:
     TLBOX = """() => { var svg = document.querySelector('svg.tl'), sb = svg.getBoundingClientRect(), R = function (e) { var r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
       var labs = Array.from(svg.querySelectorAll('text')).filter(function (t) { return /^(Earlier|Later) window/.test(t.textContent); }).map(R);
       return { svg: [sb.left, sb.top, sb.right, sb.bottom], labs: labs, hits: Array.from(svg.querySelectorAll('rect.hit')).map(R), ys: Array.from(svg.querySelectorAll('.mkg')).map(function (g) { var r = g.getBoundingClientRect(); return (r.top + r.bottom) / 2; }) }; }"""
+    # The demo board's mark dates move with the day the server starts, so these checks set their own marks, relative to the board's today: four on consecutive days (a cluster) and one far off (a lone mark)
+    pg.evaluate("window.__marks1 = S.board.data.marks; S.board.data.marks = [3, 4, 5, 6, 45].map(function (n) { return { date: addDays(today(), n), kind: 'weekly', line: 'min' }; }); S.tlSel = null; render();")
     inter = lambda a, b: a[0] < b[2] - 0.01 and b[0] < a[2] - 0.01 and a[1] < b[3] - 0.01 and b[1] < a[3] - 0.01
     for w in (320, 375, 390, 1280):
         pg.set_viewport_size({'width': w, 'height': 844}); pg.click('nav >> text=Today'); pg.click('nav >> text=Progress'); pg.wait_for_selector('svg.tl')
@@ -205,18 +207,21 @@ with sync_playwright() as p:
     pg.set_viewport_size({'width': 390, 'height': 844}); pg.click('nav >> text=Today'); pg.click('nav >> text=Progress'); pg.wait_for_selector('svg.tl')
     labs = pg.locator('svg.tl [data-a=tlmark]').evaluate_all('els => els.map(e => e.getAttribute("aria-label"))')
     multi = [i for i, l in enumerate(labs) if re.match(r'^\d+ marks, ', l)]
+    check(len(multi) >= 1, 'a cluster of marks exists on the set marks: %s' % labs)
     check(len(multi) >= 1 and all(re.match(r'^\d+ marks, \d+( to \d+)? [A-Z][a-z]{2}$|^\d+ marks, \d+ [A-Z][a-z]{2} to \d+ [A-Z][a-z]{2}$', labs[i]) for i in multi), 'a cluster names its count and dates: %s' % labs)
-    pg.locator('svg.tl [data-a=tlmark]').nth(multi[0]).click(force=True)
-    lines = pg.locator('.tldet p').all_text_contents(); cnt = int(labs[multi[0]].split()[0])
-    check(len(lines) == cnt and cnt >= 2 and [key(l) for l in lines] == sorted(key(l) for l in lines), 'a cluster of %d marks shows %d detail lines in date order: %s' % (cnt, len(lines), lines))
+    cnt = int(labs[multi[0]].split()[0]) if multi else 0
+    if multi: pg.locator('svg.tl [data-a=tlmark]').nth(multi[0]).click(force=True)
+    lines = pg.locator('.tldet p').all_text_contents()
+    check(multi and len(lines) == cnt and cnt >= 2 and [key(l) for l in lines] == sorted(key(l) for l in lines), 'a cluster of %d marks shows %d detail lines in date order: %s' % (cnt, len(lines), lines))
     pg.screenshot(path='shots/timeline-cluster-open.png')
     pg.set_viewport_size({'width': 1280, 'height': 900}); pg.click('nav >> text=Today'); pg.click('nav >> text=Progress'); pg.wait_for_selector('svg.tl')
     labs = pg.locator('svg.tl [data-a=tlmark]').evaluate_all('els => els.map(e => e.getAttribute("aria-label"))')
     lone = [i for i, l in enumerate(labs) if not re.match(r'^\d+ marks, ', l)]
     check(len(lone) >= 1, 'at 1280 px there is a lone mark: %s' % labs)
     pg.evaluate('S.tlSel = null; render();')
-    pg.locator('svg.tl [data-a=tlmark]').nth(lone[0]).click(force=True)
-    check(pg.locator('.tldet p').count() == 1 and 'Select a mark' not in pg.inner_text('.tldet'), 'a lone mark shows exactly one detail line: %s' % pg.locator('.tldet p').all_text_contents())
+    if lone: pg.locator('svg.tl [data-a=tlmark]').nth(lone[0]).click(force=True)
+    check(lone and pg.locator('.tldet p').count() == 1 and 'Select a mark' not in pg.inner_text('.tldet'), 'a lone mark shows exactly one detail line: %s' % pg.locator('.tldet p').all_text_contents())
+    pg.evaluate("S.board.data.marks = window.__marks1; S.tlSel = null; render();")
     # Lone marks (far apart) keep a 24 by 24 hit box at every width, including 740 to 899 px where the page column is narrower than on a desktop
     pg.evaluate("window.__marks0 = S.board.data.marks; S.board.data.marks = [{ date: addDays(today(), 3), kind: 'weekly', line: 'min' }, { date: addDays(today(), 45), kind: 'weekly', line: 'min' }]; S.tlSel = null;")
     lonesz = {}
