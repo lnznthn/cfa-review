@@ -12,6 +12,7 @@ The packs, progress and answer log live in a Google Sheet the owner keeps. The a
 - **Exam practice**: questions drawn at random from packs already done, at exam pace (90 seconds a question), with nothing explained until Finish. Results stay on the device and do not change reviews. A reviews-only run is held back the same way, then logged when the section is finished.
 - **On a computer**, a session runs on a screen laid out like the computer-based exam: question and section, a section clock (click it for time elapsed) with alerts at 30, 15 and 5 minutes, progress, Finish Test, a numbered navigator, a flag button, Section Review with filters, colour schemes, strike-out by right-click, and highlighting by dragging over the question text. Only the exam's own keys are used: Ctrl and + or - to zoom, and the arrow keys to move a selection. Settings can turn this screen off.
 - **Pause** (beside the clock on both layouts) stops the clock and hides the question until Resume. The real exam has no pause; it is there for study breaks.
+- **On a tablet**, the same exam screen opens by touch, upright or sideways (from 600 by 460 pixels, so a phone held sideways keeps its own layout). A finger taps to pick, holds an option to strike it out, scrolls, and selects text to highlight with the button. A pen taps to pick, holds to strike out, and highlights whole words in one drag; tapping a highlight offers to remove it. A session left open reopens in the layout that fits the device.
 - **On a phone**, the same tools sit in a slim bar (question count, clock, flag), a strike button beside each option, and the question list as a bottom sheet.
 - **Progress**: module quizzes cleared and bank questions cleared first, then lesson figures. Enter a Practice tool score here; 70% or higher clears the module.
 
@@ -23,7 +24,7 @@ The packs, progress and answer log live in a Google Sheet the owner keeps. The a
 4. Choose **CFA Review > Show connection code** and follow it: the Web app URL, then `#`, then the key.
 5. Open the app, go to **Settings**, paste the code and choose **Save**. The first sync downloads every pack. Repeat on each device.
 
-On an iPhone, open the app in Safari and choose **Share > Add to Home Screen**. A home-screen app keeps its offline copy; a Safari tab may lose it after a week unused.
+On an Android tablet or phone, open the app in Chrome and choose **⋮ > Add to Home screen > Install**. On an iPhone, open the app in Safari and choose **Share > Add to Home Screen**. A home-screen app keeps its offline copy; a Safari tab may lose it after a week unused.
 
 To host a copy, fork this repository and turn on GitHub Pages for the `main` branch. `?demo` opens it with invented sample data.
 
@@ -82,7 +83,7 @@ Version 1.4.0 of the script (app 1.9.0) adds the reminders and five tabs. The st
 5. Fill in `Reminder Settings` and `Reminder Wording`.
 6. Optional: in Docket's sheet choose **Show connection code** from Docket's own menu and copy the code. In the study sheet choose **CFA Review > Reminders: link Docket**, paste it, then **Save** and **Test**.
 7. Choose **CFA Review > Reminders: what would go out now** and check the plan and the text. Then choose **CFA Review > Reminders: start timer**.
-8. Open the app once on each device with signal. It updates to 1.9.2.
+8. Open the app once on each device with signal. It updates to the newest version.
 
 Version 1.4.1 of the script (app 1.9.2) changes the reminder timer from every five minutes to every fifteen, so a day of timer runs stays far inside the platform's daily allowance for timer-driven scripts. Paste the new `apps-script/Code.gs`, deploy a new version, then choose **CFA Review > Reminders: start timer** again so the timer is re-created at the new interval. Starting it twice leaves one timer. `Last call minutes before end` must now be at least 15, and the plan's times must be at least 15 minutes before `Window end`.
 
@@ -252,7 +253,7 @@ The repository holds code and invented sample data only. Lesson content, progres
 node test/backend.test.js                    # the sheet script against in-memory stand-ins for Google's services
 cd test && node server.js &                  # the app and that script on port 8099
 cd test && python3 e2e.py                    # the app in Chrome against that script (needs Playwright and Chrome)
-cd test && python3 e2e_exam.py               # the computer and phone exam screens on the sample data
+cd test && python3 e2e_exam.py               # the computer, tablet and phone exam screens on the sample data
 ```
 
 The two Python scripts are run from `test/` with the server running.
@@ -261,7 +262,7 @@ Fonts: Geist and Bebas Neue, SIL Open Font License 1.1 (see `fonts/README.md`).
 
 ## Look
 
-One typeface (Geist), neutral greys and a single teal accent, in light and dark. Settings > Appearance picks Match device, Light or Dark, saved on each device. The exam-style screen on computers keeps the exam's own look (Arial, grey and green); every step shown inside it, including teach cards, scores and the next-step choice, takes the same exam type and colours.
+One typeface (Geist), neutral greys and a single teal accent, in light and dark. Settings > Appearance picks Match device, Light or Dark, saved on each device. The exam-style screen on computers and tablets keeps the exam's own look (Arial, grey and green); every step shown inside it, including teach cards, scores and the next-step choice, takes the same exam type and colours.
 
 ## Trademark notice
 

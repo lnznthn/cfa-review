@@ -176,7 +176,7 @@ body.cbt .x-veil.x-hold{background:#DFE6E9}
 .x-opt{display:flex;gap:16px;align-items:flex-start}
 .x-l{flex:none;width:14px;padding-top:13px;font-size:15px;color:#333}
 .x-box{flex:1;min-width:0;min-height:50px;padding:12px;border:3px solid #444;border-radius:2px;background:#fff;color:inherit;font-size:15px;line-height:1.45;text-align:left}
-.x-box:not([disabled]):hover{background:#FFF7DA}
+@media (hover:hover){.x-box:not([disabled]):hover{background:#FFF7DA}}
 .x-box.sel{border-color:#C68A00;background:#FFF7DA}
 .x-box[disabled]{cursor:default}
 .x-opt.struck .x-l,.x-opt.struck .x-t{text-decoration:line-through;color:#666}
@@ -223,6 +223,24 @@ body.cbt .x-veil.x-hold{background:#DFE6E9}
 .x-hlbtn{position:fixed;z-index:40;width:42px;height:42px;padding:7px;border:0;border-radius:3px;background:#8DC63F;color:#fff;box-shadow:0 2px 6px rgba(0,0,0,.3)}
 .x-hlbtn svg{width:28px;height:28px;display:block}
 .x-toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:45;padding:10px 16px;background:#222;color:#fff;font:600 14px Arial,sans-serif}
+/* Tablets: the same exam screen with finger-sized targets; held upright, the header and navigator tighten. */
+::highlight(pen){background:#FFF36B}
+@media (any-pointer:coarse){
+.x-shell{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.x-shell,.x-side,.x-hlbtn{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.x-opt,.x-nav,.x-top,.x-foot,.x-side,.x-hlbtn{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.x-n{height:36px;font-size:14px}.x-n.cur::after{border-width:18px 0 18px 10px}
+.x-pause,.x-btn,.x-ico,.x-finish,.x-clear{height:44px}.x-ico{width:44px;padding:6px}
+.x-sidehead button{width:44px;height:44px}.x-check{min-height:40px}.x-link{min-height:44px}
+.x-alert button{width:40px;height:40px}
+.x-stem,.x-box{font-size:16px}.x-box{min-height:56px}
+}
+@media (max-width:1000px){
+.x-top{grid-template-columns:auto auto auto;justify-content:space-between}
+.x-right{gap:12px}.x-bar{width:80px}.x-elw{display:none}.x-finish{min-width:0}
+.x-nav{width:92px}
+}
+@media (max-width:700px){.x-prog{display:none}}
 /* Colour schemes from the gear button; they change the question area, as on exam day. */
 .sch-cream .x-panel{background:#FBF6D0;color:#000}
 .sch-blue .x-panel{background:#fff;color:#1A1AA6}
@@ -282,7 +300,7 @@ body.cbt .x-veil.x-hold{background:#DFE6E9}
  * Google Sheet the owner keeps; this page keeps a full copy on the device and syncs when it has signal.
  * The repository holds code and invented sample data only.
  */
-var VERSION = '1.9.2';
+var VERSION = '1.10.0';
 var LANE = { A: [4, 3, 6, 7, 1], B: [2, 8, 9, 10, 5] };
 var TOPIC = { 1: 'Quant', 2: 'Economics', 3: 'Corporate Issuers', 4: 'FSA', 5: 'Equity', 6: 'Fixed Income', 7: 'Derivatives', 8: 'Alternatives', 9: 'Portfolio Management', 10: 'Ethics' };
 var LETTERS = ['A', 'B', 'C'];
@@ -1432,7 +1450,7 @@ function viewSettings() {
   h.push(viewNotify());
   var th = theme();
   h.push('<section class="sec"><h2>Appearance</h2><div class="pad"><div class="pchips" role="group" aria-label="Appearance" style="margin:0">' + [['system', 'Match device'], ['light', 'Light'], ['dark', 'Dark']].map(function (o) { return '<button class="pchip" data-a="theme" data-t="' + o[0] + '" aria-pressed="' + (th === o[0]) + '">' + o[1] + '</button>'; }).join('') + '</div><p class="hint">Saved on this device. The exam-style screen keeps the exam\'s own colours either way.</p></div></section>');
-  if (DESK.matches) h.push('<section class="sec"><h2>This computer</h2><div class="pad"><p>Exam-style screen for sessions: <b>' + (examSkin() ? 'On' : 'Off') + '</b></p><p class="hint">Lays sessions out like the computer-based exam: section clock, navigator, flag, strike-out, highlight and section review. It applies from the next session you start.</p><div class="actions"><button class="btn" data-a="examui">' + (examSkin() ? 'Turn off' : 'Turn on') + '</button></div></div></section>');
+  if (DESK.matches) h.push('<section class="sec"><h2>' + (TOUCH.matches ? 'This tablet' : 'This computer') + '</h2><div class="pad"><p>Exam-style screen for sessions: <b>' + (examSkin() ? 'On' : 'Off') + '</b></p><p class="hint">Lays sessions out like the computer-based exam: section clock, navigator, flag, strike-out, highlight and section review. It applies from the next session you start.</p><div class="actions"><button class="btn" data-a="examui">' + (examSkin() ? 'Turn off' : 'Turn on') + '</button></div></div></section>');
   h.push('<section class="sec"><h2>About</h2><div class="pad"><p class="hint">CFA Review ' + VERSION + ', lessons for the CFA Program Level I exam. Lessons run from the copy on this device, so they work with no signal. The sheet gets your answers the next time the app opens with signal; the nightly pack builder reads them and writes new packs, which arrive the same way.</p></div></section>');
   return h.join('');
 }
@@ -1455,14 +1473,16 @@ function render() {
   if (focus === 'cheatQ') { var el = document.getElementById('cheatQ'); if (el) { el.focus(); try { el.setSelectionRange(val, val); } catch (e) {} } }
 }
 
-/* ---------- exam-style screen (computers) ---------- */
-// On a computer, a session runs on a screen laid out like the computer-based exam: section clock, navigator,
+/* ---------- exam-style screen (computers and tablets) ---------- */
+// On a computer or a tablet, a session runs on a screen laid out like the computer-based exam: section clock, navigator,
 // flag, strike-out (right-click), highlight (drag over the question), section review, colour schemes and
 // Finish Test. Lessons still explain each answer at once. A reviews-only run and exam practice hold every
 // explanation until the section is finished, as the exam does. The exam's own keys are kept: Ctrl and + or -
 // to zoom (the browser does this), and the arrow keys to move the selected answer where answers can change.
 
-var DESK = window.matchMedia ? window.matchMedia('(min-width: 900px) and (pointer: fine)') : { matches: false };
+// Tablets count by size and a touch screen, upright or sideways; the height floor keeps phones held sideways out.
+var DESK = window.matchMedia ? window.matchMedia('(min-width: 900px) and (pointer: fine), (min-width: 600px) and (min-height: 460px) and (any-pointer: coarse)') : { matches: false };
+var TOUCH = window.matchMedia ? window.matchMedia('(any-pointer: coarse)') : { matches: false };
 function theme() { var t = load('cfa.theme'); return t === 'light' || t === 'dark' ? t : 'system'; }
 function applyTheme() {
   var t = theme(), root = document.documentElement;
@@ -1626,10 +1646,10 @@ function xQuestion(st) {
     }
     var open1 = show && (L === picked || L === r[7] || seen[L]);
     h.push('<div class="x-opt' + (strikes[L] && !show ? ' struck' : '') + '"><span class="x-l">' + L + '</span><button class="' + cls + (show ? ' rev' : '') + '" role="radio" aria-checked="' + (picked === L) + '" data-a="' + (show ? 'xwhy' : 'pick') + '" data-l="' + L + '"' + (show ? ' aria-expanded="' + !!open1 + '"' : '') + '>'
-      + '<span class="x-t">' + esc(r[4 + k]) + '</span>' + (tag ? '<span class="x-tag">' + tag + '</span>' : '') + (open1 && r[10 + k] ? '<span class="x-why">' + inline(r[10 + k]) + '</span>' : show && r[10 + k] ? '<span class="x-why more">Click to see why</span>' : '') + '</button></div>');
+      + '<span class="x-t">' + esc(r[4 + k]) + '</span>' + (tag ? '<span class="x-tag">' + tag + '</span>' : '') + (open1 && r[10 + k] ? '<span class="x-why">' + inline(r[10 + k]) + '</span>' : show && r[10 + k] ? '<span class="x-why more">' + (TOUCH.matches ? 'Tap' : 'Click') + ' to see why</span>' : '') + '</button></div>');
   });
   h.push('</div>');
-  if (show) h.push('<p class="x-note">Click any option to read why it is right or wrong.</p>');
+  if (show) h.push('<p class="x-note">' + (TOUCH.matches ? 'Tap' : 'Click') + ' any option to read why it is right or wrong.</p>');
   if (show) {
     if (!picked) h.push('<p class="x-verdict no">Not answered. The answer is ' + esc(r[7]) + '.</p>');
     else h.push('<p class="x-verdict ' + (picked === r[7] ? 'ok">Correct.' : 'no">Not that one. The answer is ' + esc(r[7]) + '.') + '</p>');
@@ -1683,14 +1703,20 @@ function xModal() {
   if (X.modal === 'finishRun') return '<div class="x-veil"><div class="x-dlg" role="dialog" aria-modal="true"><h2>Finish Test</h2><div class="in"><p>Finish this session now? Your answers so far are saved, and Start picks up where you left off.</p></div>'
     + '<div class="acts"><button class="x-btn" data-a="xfinishrun">Finish</button><button class="x-btn" data-a="xmodalno">Cancel</button></div></div></div>';
   if (X.modal === 'help') return '<div class="x-veil" data-a="xmodalno"><div class="x-dlg" role="dialog" aria-modal="true" data-a="xnoop"><h2>How this screen works</h2><div class="in"><ul>'
-    + '<li><b>Answer:</b> click an option. In exam practice and reviews you can change it, or click it again to clear it, until you finish the section; the Up and Down arrow keys also move the selection.</li>'
-    + '<li><b>Strike out:</b> right-click an option; right-click again to undo.</li>'
-    + '<li><b>Highlight:</b> drag over question, teach card or cheat sheet text, then click the highlighter button. Click highlighted text and the button again to remove it. Options can\'t be highlighted.</li>'
+    + (TOUCH.matches
+      ? '<li><b>Answer:</b> tap an option with a finger or the pen. In exam practice and reviews you can change it, or tap it again to clear it, until you finish the section.</li>'
+      + '<li><b>Strike out:</b> press and hold an option; hold again to undo. With a mouse, right-click.</li>'
+      + '<li><b>Highlight with the pen:</b> drag across question, teach card or cheat sheet text. Tap highlighted text, then the highlighter button, to remove it.</li>'
+      + '<li><b>Highlight with a finger:</b> press and hold a word, drag the handles, then tap the highlighter button. Options can\'t be highlighted.</li>'
+      + '<li><b>Scroll:</b> use a finger; the pen highlights.</li>'
+      : '<li><b>Answer:</b> click an option. In exam practice and reviews you can change it, or click it again to clear it, until you finish the section; the Up and Down arrow keys also move the selection.</li>'
+      + '<li><b>Strike out:</b> right-click an option; right-click again to undo.</li>'
+      + '<li><b>Highlight:</b> drag over question, teach card or cheat sheet text, then click the highlighter button. Click highlighted text and the button again to remove it. Options can\'t be highlighted.</li>')
     + '<li><b>Flag:</b> the flag button marks a question; it shows on its number.</li>'
     + '<li><b>Section Review:</b> the grid icon lists every question; filter by unattempted, attempted or flagged; the padlock keeps it open.</li>'
-    + '<li><b>Clock:</b> click it to switch between time remaining at exam pace (90 seconds a question) and time elapsed. Alerts come at 30, 15 and 5 minutes. Nothing locks when time runs out.</li>'
+    + '<li><b>Clock:</b> ' + (TOUCH.matches ? 'tap' : 'click') + ' it to switch between time remaining at exam pace (90 seconds a question) and time elapsed. Alerts come at 30, 15 and 5 minutes. Nothing locks when time runs out.</li>'
     + '<li><b>Pause:</b> stops the clock and hides the question until you resume. The real exam has no pause; this is for study breaks.</li>'
-    + '<li><b>Zoom:</b> Ctrl and + or -, as on exam day.</li>'
+    + (TOUCH.matches ? '<li><b>Zoom:</b> pinch. On exam day it is Ctrl and + or -.</li>' : '<li><b>Zoom:</b> Ctrl and + or -, as on exam day.</li>')
     + '<li><b>Finish Test:</b> ends the section or the session, after a check.</li>'
     + '</ul><p class="x-note">On exam day the clock counts the whole section, and nothing is explained until your results.</p></div><div class="acts"><button class="x-btn" data-a="xmodalno">Close</button></div></div></div>';
   return '';
@@ -1711,7 +1737,7 @@ function viewExam() {
   h.push('<header class="x-top"><div class="x-where"><p><b>Question:</b> ' + (qn || '&ndash;') + '</p><p><b>Section:</b> ' + esc(section) + '</p></div>'
     + '<div class="x-mid"><button class="x-clock" data-a="xclock" title="Switch between time remaining and time elapsed">' + ICON.clock + '<span><span id="xclockLbl">' + (remain ? 'Section Time Remaining:' : 'Time Elapsed:') + '</span><br><span id="xclock">' + hms(remain ? left : s.used) + '</span></span></button>'
     + '<button class="x-pause" data-a="xpause" title="Pause the timer"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2" width="3.5" height="12" fill="currentColor"/><rect x="9.5" y="2" width="3.5" height="12" fill="currentColor"/></svg>Pause</button></div>'
-    + '<div class="x-right"><div class="x-prog"><div class="x-bar"><i style="width:' + pct + '%"></i></div><span>Progress ' + pct + '% &middot; <span id="xel">' + hms(s.used) + '</span> elapsed</span></div><button class="x-finish" data-a="xfinish">Finish Test</button></div>'
+    + '<div class="x-right"><div class="x-prog"><div class="x-bar"><i style="width:' + pct + '%"></i></div><span>Progress ' + pct + '%<span class="x-elw"> &middot; <span id="xel">' + hms(s.used) + '</span> elapsed</span></span></div><button class="x-finish" data-a="xfinish">Finish Test</button></div>'
     + (X.alert ? '<div class="x-alert" role="alert">' + esc(X.alert) + '<button data-a="xalertno" aria-label="Dismiss alert">&times;</button></div>' : '')
     + '</header>');
   h.push('<div class="x-strip"><span><b>Test:</b> CFA® Review</span><span><b>Mode</b>: ' + mode + '</span></div>');
@@ -1751,7 +1777,7 @@ function xClick(a, t) {
   else if (a === 'xnoop') {}
   else if (a === 'xsubmit') submitPick();
   else if (a === 'xwhy') { var w = s.why = s.why || {}, wl = w[s.i] = w[s.i] || {}, WL = t.getAttribute('data-l'); if (wl[WL]) delete wl[WL]; else wl[WL] = true; persist(); render(); }
-  else if (a === 'xstrike') { var L = t.getAttribute('data-l'), m = s.strikes[s.i] = s.strikes[s.i] || {}; if (m[L]) delete m[L]; else m[L] = true; persist(); render(); }
+  else if (a === 'xstrike') strike(t.getAttribute('data-l'));
   else if (a === 'xhl') {
     var hl = X.hl, i = s.i; dropHlButton(); X.hl = null;
     if (!hl) return;
@@ -1763,30 +1789,130 @@ function xClick(a, t) {
   else return false;
   return true;
 }
+function strike(L) { var s = S.sess, m = s.strikes[s.i] = s.strikes[s.i] || {}; if (m[L]) delete m[L]; else m[L] = true; persist(); render(); }
+/** The text selected inside one highlightable block, as its key and character span; null when there is none. */
+function selectedSpan() {
+  var sel = window.getSelection(), el = function (nd) { return nd && (nd.nodeType === 1 ? nd : nd.parentElement); };
+  if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+  var box = el(sel.anchorNode) && el(sel.anchorNode).closest('.hlz');
+  if (!box || !box.contains(sel.focusNode)) return null;
+  var rg = sel.getRangeAt(0), a = textOffset(box, rg.startContainer, rg.startOffset), b = textOffset(box, rg.endContainer, rg.endOffset);
+  return b > a ? { key: box.getAttribute('data-k'), add: [a, b], range: rg } : null;
+}
 document.addEventListener('contextmenu', function (ev) {
   if (!S.sess || !S.sess.x) return;
   var b = ev.target.closest('.x-opt'); if (!b) return;
   var btn = b.querySelector('[data-a=pick]'); if (!btn || btn.disabled) return;
   ev.preventDefault();
-  var i = S.sess.i, L = btn.getAttribute('data-l'), m = S.sess.strikes[i] = S.sess.strikes[i] || {};
-  if (m[L]) delete m[L]; else m[L] = true;
-  persist(); render();
+  if (Date.now() - heldAt < 1500) return; // this press already struck it out
+  clearTimeout(PEN ? PEN.hold : HOLD.t); if (HOLD.id !== null) { HOLD.id = null; heldAt = Date.now(); penClick = true; }
+  strike(btn.getAttribute('data-l'));
 });
 document.addEventListener('mouseup', function (ev) {
   if (!S.sess || !S.sess.x || ev.button !== 0) return;
   if (ev.target.closest && ev.target.closest('.x-hlbtn')) return;
   dropHlButton(); X.hl = null;
-  var sel = window.getSelection(), el = function (nd) { return nd && (nd.nodeType === 1 ? nd : nd.parentElement); };
+  var sel = window.getSelection();
   if (sel && !sel.isCollapsed && sel.rangeCount) {
-    var box = el(sel.anchorNode) && el(sel.anchorNode).closest('.hlz');
-    if (box && box.contains(sel.focusNode)) {
-      var rg = sel.getRangeAt(0), a = textOffset(box, rg.startContainer, rg.startOffset), b = textOffset(box, rg.endContainer, rg.endOffset);
-      if (b > a) showHlButton(ev.clientX, ev.clientY, { key: box.getAttribute('data-k'), add: [a, b] });
-    }
+    var pick = selectedSpan(); if (pick) showHlButton(ev.clientX, ev.clientY, { key: pick.key, add: pick.add });
     return;
   }
   var mk = ev.target.closest && ev.target.closest('.hlz mark');
   if (mk) showHlButton(ev.clientX, ev.clientY, { key: mk.closest('.hlz').getAttribute('data-k'), remove: Number(mk.getAttribute('data-r')) });
+});
+/* Pen and finger on the exam screen. The pen acts for itself: a tap on an option picks it even if the tip slides a
+   little, holding it strikes the option out, and a drag over text highlights whole words at once. Browsers would
+   otherwise scroll the page under a pen, so its touches are claimed here. A finger keeps the browser's own scrolling
+   and press-and-hold text selection, and the highlighter button follows that selection; holding an option is timed
+   here because browsers disagree on what a long press sends. */
+var PEN = null, HOLD = { id: null, t: 0, x: 0, y: 0 }, heldAt = 0, penClick = false, selTimer = 0;
+function holdDrop() { clearTimeout(HOLD.t); HOLD.id = null; }
+function deskOpen() { var s = S.sess; return !!(s && s.x && s.ui === 'desk' && !s.paused); }
+/** The text position under a point, kept inside the box: past its top is the start, past its bottom the end. */
+function caretIn(box, x, y) {
+  var n = null, o = 0, r = box.getBoundingClientRect(), c;
+  if (y < r.top) return { at: 0 };
+  if (y > r.bottom) return { at: box.textContent.length };
+  x = Math.min(r.right - 2, Math.max(r.left + 2, x));
+  if (document.caretPositionFromPoint) { c = document.caretPositionFromPoint(x, y); if (c) { n = c.offsetNode; o = c.offset; } }
+  else if (document.caretRangeFromPoint) { c = document.caretRangeFromPoint(x, y); if (c) { n = c.startContainer; o = c.startOffset; } }
+  if (!n || n.nodeType !== 3 || !box.contains(n)) return null;
+  return { at: textOffset(box, n, o), n: n, o: o };
+}
+/** Both ends of a pen stroke, widened to whole words and put in reading order. */
+function penSpan(a, b) {
+  if (b.at < a.at) { var t = a; a = b; b = t; }
+  var x = a.at, y = b.at, i;
+  if (a.n && /\s/.test(a.n.nodeValue[a.o] || ' ')) for (i = a.o; i < a.n.nodeValue.length && x < y && /\s/.test(a.n.nodeValue[i]); i++) x++; // began between words: start at the next one
+  else if (a.n) for (i = a.o; i > 0 && !/\s/.test(a.n.nodeValue[i - 1]); i--) x--;
+  if (b.n) for (i = b.o; i > 0 && i < b.n.nodeValue.length && !/\s/.test(b.n.nodeValue[i - 1]) && !/\s/.test(b.n.nodeValue[i]); i++) y++;
+  return [x, y];
+}
+function penPaint(box, span) {
+  if (!window.CSS || !CSS.highlights || typeof Highlight === 'undefined') return;
+  if (!span || span[1] <= span[0]) { CSS.highlights.delete('pen'); return; }
+  var w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), r = document.createRange(), n, pos = 0, on = false;
+  while ((n = w.nextNode())) {
+    var len = n.nodeValue.length;
+    if (!on && span[0] < pos + len) { r.setStart(n, span[0] - pos); on = true; }
+    if (on && span[1] <= pos + len) { r.setEnd(n, span[1] - pos); break; }
+    pos += len;
+  }
+  CSS.highlights.set('pen', new Highlight(r));
+}
+function penDrop() { if (PEN) { clearTimeout(PEN.hold); PEN = null; } penPaint(null, null); }
+document.addEventListener('pointerdown', function (ev) {
+  penClick = false; holdDrop();
+  if (ev.pointerType === 'touch' && ev.isPrimary && deskOpen() && !X.modal && ev.target.closest) {
+    var tb = ev.target.closest('.x-opt'), tp = tb && tb.querySelector('[data-a=pick]');
+    if (tp) { HOLD.id = ev.pointerId; HOLD.x = ev.clientX; HOLD.y = ev.clientY; HOLD.t = setTimeout(function () { holdDrop(); heldAt = Date.now(); penClick = true; strike(tp.getAttribute('data-l')); }, 550); }
+  }
+  if (ev.pointerType !== 'pen' || ev.button !== 0 || !deskOpen() || X.modal || !ev.target.closest) return;
+  penDrop();
+  var opt = ev.target.closest('.x-opt'), btn = opt && opt.querySelector('[data-a=pick],[data-a=xwhy]'), box = ev.target.closest('.x-panel .hlz');
+  if (btn) {
+    PEN = { id: ev.pointerId, opt: btn.getAttribute('data-l'), x: ev.clientX, y: ev.clientY };
+    if (btn.getAttribute('data-a') === 'pick') PEN.hold = setTimeout(function () { if (!PEN || !PEN.opt) return; var L = PEN.opt; PEN.opt = ''; heldAt = Date.now(); strike(L); }, 550);
+  } else if (box) PEN = { id: ev.pointerId, box: box, from: caretIn(box, ev.clientX, ev.clientY), x: ev.clientX, y: ev.clientY, moved: false };
+});
+document.addEventListener('touchstart', function (ev) { if (PEN && ev.cancelable) ev.preventDefault(); }, { passive: false });
+document.addEventListener('selectstart', function (ev) { if (PEN) ev.preventDefault(); });
+document.addEventListener('pointermove', function (ev) {
+  if (ev.pointerId === HOLD.id && Math.abs(ev.clientX - HOLD.x) + Math.abs(ev.clientY - HOLD.y) > 12) holdDrop();
+  if (!PEN || ev.pointerId !== PEN.id) return;
+  if (!PEN.moved && Math.abs(ev.clientX - PEN.x) + Math.abs(ev.clientY - PEN.y) > 8) { PEN.moved = true; dropHlButton(); X.hl = null; }
+  if (!PEN.box || !PEN.moved) return;
+  var c = caretIn(PEN.box, ev.clientX, ev.clientY); if (!c) return;
+  if (!PEN.from) PEN.from = c;
+  PEN.span = penSpan(PEN.from, c); penPaint(PEN.box, PEN.span);
+});
+document.addEventListener('pointerup', function (ev) {
+  if (ev.pointerId === HOLD.id) holdDrop();
+  if (!PEN || ev.pointerId !== PEN.id) return;
+  var p = PEN, under = document.elementFromPoint(ev.clientX, ev.clientY); penDrop(); penClick = true; // the browser's own click for this stroke is dropped below
+  if (!deskOpen()) return;
+  if (!p.box) {
+    var o = under && under.closest('.x-opt'), btn = o && o.querySelector('[data-a=pick],[data-a=xwhy]');
+    if (btn && p.opt && btn.getAttribute('data-l') === p.opt) btn.click();
+    return;
+  }
+  if (!p.box.isConnected) return;
+  if (p.moved) { if (p.span && p.span[1] > p.span[0]) { addHighlight(p.box.getAttribute('data-k'), p.span[0], p.span[1]); persist(); render(); } return; }
+  dropHlButton(); X.hl = null;
+  var mk = under && under.closest('.hlz mark');
+  if (mk) showHlButton(ev.clientX, ev.clientY, { key: mk.closest('.hlz').getAttribute('data-k'), remove: Number(mk.getAttribute('data-r')) });
+});
+document.addEventListener('pointercancel', function (ev) { if (ev.pointerId === HOLD.id) holdDrop(); if (PEN && ev.pointerId === PEN.id) penDrop(); });
+document.addEventListener('click', function (ev) { if (penClick && ev.isTrusted && ev.detail) { penClick = false; ev.preventDefault(); ev.stopPropagation(); } }, true);
+document.addEventListener('selectionchange', function () {
+  if (!TOUCH.matches || !deskOpen()) return;
+  clearTimeout(selTimer);
+  selTimer = setTimeout(function () { // the pause lets a tap on the button land before the selection it clears takes the button away
+    if (!deskOpen() || PEN) return;
+    var pick = selectedSpan();
+    if (pick) { var rs = pick.range.getClientRects(), e = rs[rs.length - 1]; if (e) showHlButton(e.right, e.bottom + 18, { key: pick.key, add: pick.add }); }
+    else if (X.hl && X.hl.add) { dropHlButton(); X.hl = null; }
+  }, 350);
 });
 var lastTick = Date.now();
 setInterval(function () {
@@ -2078,7 +2204,8 @@ Promise.all([idb.get('packs'), idb.get('cheat'), idb.get('log'), idb.get('board'
   index();
   // A session left open (the app was closed mid-question) carries on where it was.
   if (S.sess && (!S.sess.steps || !S.sess.steps.length)) S.sess = null;
-  if (S.sess && !S.sess.x) Object.assign(S.sess, examStart(S.sess.steps, 'lesson'), { ui: examSkin() ? 'desk' : 'phone', max: S.sess.i });
+  if (S.sess && !S.sess.x) Object.assign(S.sess, examStart(S.sess.steps, 'lesson'), { max: S.sess.i });
+  if (S.sess) S.sess.ui = examSkin() ? 'desk' : 'phone'; // both layouts share one session, so it reopens in the one that fits this device now
   S.ready = true; render();
   try {
     var isDemo = /[?&]demo\b/.test(location.search), om = /[?&]open=(start|reviews)(?:&|$)/.exec(location.search);

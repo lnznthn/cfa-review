@@ -1,4 +1,4 @@
-# The exam-style screen on a computer-sized window, run on the built-in sample data (?demo). No sheet needed.
+# The exam-style screen on computer, tablet and phone windows, run on the built-in sample data (?demo). No sheet needed.
 # Serve the folder first, e.g.: node test/server.js (or any static server on port 8099).
 import sys
 from playwright.sync_api import sync_playwright
@@ -129,6 +129,71 @@ with sync_playwright() as p:
     ph.click('[data-a=xfinishsec]'); check(ph.is_visible('text=correct ('), 'phone results')
     ph.click('.pq'); ph.click('.pgrid .pn >> nth=0'); check(ph.is_visible('.explain'), 'phone review shows explanations')
     ph.screenshot(path='shots/phone-review.png', full_page=True)
+    # Tablet: the computer's exam screen by finger and by pen, sideways and upright
+    tc = b.new_context(viewport={'width': 1280, 'height': 752}, device_scale_factor=2, has_touch=True, is_mobile=True)
+    tb = tc.new_page(); tb.on('pageerror', lambda e: errs.append(str(e)))
+    tb.goto(BASE); tb.wait_for_selector('text=Next session')
+    tb.click('nav >> text=Settings'); check(tb.is_visible('text=This tablet'), 'tablet: Settings has the exam screen switch'); tb.click('nav >> text=Today')
+    tb.tap('button:has-text("Start")')
+    check(tb.is_visible('.x-shell') and not tb.is_visible('.pbar'), 'tablet session opens on the exam-style screen')
+    cdp = tc.new_cdp_session(tb)
+    def mid(sel):
+        r = tb.locator(sel).bounding_box(); return r['x'] + r['width'] / 2, r['y'] + r['height'] / 2
+    def pen(kind, x, y):  # real browser events that carry the pen type
+        cdp.send('Input.dispatchMouseEvent', {'type': kind, 'x': x, 'y': y, 'button': 'left', 'buttons': 0 if kind == 'mouseReleased' else 1, 'clickCount': 1, 'pointerType': 'pen'})
+    def penline(x0, y0, x1, y1, hold=0):
+        pen('mousePressed', x0, y0)
+        if hold: tb.wait_for_timeout(hold)
+        for k in range(1, 9): pen('mouseMoved', x0 + (x1 - x0) * k / 8, y0 + (y1 - y0) * k / 8)
+        pen('mouseReleased', x1, y1); tb.wait_for_timeout(60)
+    def word(sel, n):  # the box of word n in the first text of an element
+        return tb.evaluate("""([sel, n]) => { const w = document.createTreeWalker(document.querySelector(sel), NodeFilter.SHOW_TEXT); let t = w.nextNode(); while (t && t.nodeValue.trim().split(/\\s+/).length < n + 1) t = w.nextNode();
+            const m = [...t.nodeValue.matchAll(/\\S+/g)][n], r = document.createRange(); r.setStart(t, m.index); r.setEnd(t, m.index + m[0].length); const b = r.getBoundingClientRect(); return { x: b.x, y: b.y + b.height / 2, w: b.width, t: m[0] }; }""", [sel, n])
+    x, y = mid('[data-a=pick][data-l=A]'); penline(x, y, x + 22, y + 5)
+    check(tb.locator('.x-box.sel[data-l=A]').count() == 1, 'pen: a tap that slides still picks, once')
+    x, y = mid('[data-a=pick][data-l=B]'); penline(x, y, x, y)
+    check(tb.locator('.x-box.sel[data-l=B]').count() == 1, 'pen: picks another letter')
+    xc, yc = mid('[data-a=pick][data-l=C]'); penline(x, y, xc, yc)
+    check(tb.locator('.x-box.sel[data-l=B]').count() == 1, 'pen: sliding onto another option changes nothing')
+    penline(xc, yc, xc, yc, hold=700)
+    check(tb.locator('.x-opt.struck').count() == 1 and tb.locator('.x-box.sel[data-l=B]').count() == 1, 'pen: holding strikes out and does not pick')
+    w0, w2 = word('.x-stem', 1), word('.x-stem', 3)
+    penline(w0['x'] + w0['w'] / 2, w0['y'], w2['x'] + w2['w'] / 2, w2['y'])
+    got = tb.inner_text('.x-stem mark') if tb.locator('.x-stem mark').count() else ''
+    check(got.split()[:1] == [w0['t']] and got.split()[-1:] == [w2['t']] and len(got.split()) == 3, 'pen: a drag highlights whole words at once: ' + repr(got))
+    check(not tb.is_visible('.x-hlbtn'), 'pen: no extra button after a drag')
+    tb.screenshot(path='shots/tablet-question.png')
+    x, y = mid('.x-stem mark'); penline(x, y, x, y); check(tb.is_visible('.x-hlbtn'), 'pen: tapping a highlight offers to remove it')
+    x, y = mid('.x-hlbtn'); penline(x, y, x, y); check(tb.locator('.x-stem mark').count() == 0, 'pen: highlight removed')
+    # a pen on a tablet arrives as a touch: its touchstart is claimed, a finger's is not
+    claim = tb.evaluate("""() => { const el = document.querySelector('.x-stem'), r = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, clientX: r.x + 40, clientY: r.y + 20, pointerId: 9, button: 0 };
+        const go = type => { el.dispatchEvent(new PointerEvent('pointerdown', { ...o, pointerType: type })); const t = new Event('touchstart', { bubbles: true, cancelable: true }); el.dispatchEvent(t); el.dispatchEvent(new PointerEvent('pointerup', { ...o, pointerType: type })); return t.defaultPrevented; };
+        return [go('pen'), go('touch')]; }""")
+    check(claim == [True, False], 'pen strokes do not scroll; finger strokes still do: %s' % claim)
+    tb.evaluate("""() => { const t = document.querySelector('.x-stem').firstChild, r = document.createRange(); r.setStart(t, 0); r.setEnd(t, 5); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }""")
+    tb.wait_for_selector('.x-hlbtn'); tb.tap('.x-hlbtn'); check(tb.locator('.x-stem mark').count() == 1, 'finger: selecting text brings the highlighter button')
+    x, y = mid('[data-a=pick][data-l=A]'); n0 = tb.locator('.x-opt.struck').count()
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': x, 'y': y}]}); tb.wait_for_timeout(1100)
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []}); tb.wait_for_timeout(100)
+    check(tb.locator('.x-opt.struck').count() == n0 + 1 and tb.locator('.x-box.sel[data-l=A]').count() == 0, 'finger: press and hold strikes out and does not pick')
+    tb.dispatch_event('.x-opt >> nth=0', 'contextmenu'); check(tb.locator('.x-opt.struck').count() == n0 + 1, 'finger: the long-press event that follows a hold does not undo it')
+    tb.tap('[data-a=pick][data-l=B]'); tb.tap('[data-a=pick][data-l=B]'); check(tb.locator('.x-box.sel').count() == 1, 'finger: taps pick and clear')
+    tb.tap('[data-a=xnext]'); check(tb.is_visible('.x-verdict.ok') and tb.is_visible('text=Tap any option'), 'tablet Submit shows the verdict')
+    x, y = mid('[data-a=xwhy][data-l=A]'); penline(x, y, x, y); check(tb.locator('.x-why:not(.more)').count() == 2, 'pen: tapping a wrong option shows why')
+    tb.tap('[data-a=xnext]'); w0, w2 = word('.card.hlz', 0), word('.card.hlz', 2)
+    penline(w0['x'] + 3, w0['y'], w2['x'] + w2['w'] - 3, w2['y']); check(tb.locator('.card.hlz mark').count() >= 1, 'pen: teach card highlights too')
+    tb.tap('[data-a=xhelp]'); check(tb.is_visible('text=Highlight with the pen'), 'tablet help covers the pen')
+    tb.screenshot(path='shots/tablet-help.png'); tb.tap('[data-a=xmodalno] >> text=Close')
+    for w, hh in ((1280, 752), (1024, 560), (800, 1232), (753, 1100), (601, 960)):
+        tb.set_viewport_size({'width': w, 'height': hh}); tb.tap('[data-a=xback]')
+        over = tb.evaluate("""() => { const q = s => document.querySelector(s).getBoundingClientRect(), W = innerWidth, H = innerHeight, c = q('.x-mid'), l = q('.x-where'), r = q('.x-right'), f = q('.x-foot');
+            return [document.querySelector('.x-top').scrollWidth > W, l.right > c.left, c.right > r.left, r.right > W, f.bottom > H + 1, q('.x-panel').width < 300]; }""")
+        check(not any(over), 'exam screen fits %d by %d: %s' % (w, hh, over))
+        tb.screenshot(path='shots/tablet-%d.png' % w); tb.tap('[data-a=xnext]')
+    for w, hh, want in ((932, 430, False), (740, 360, False), (390, 844, False), (800, 1232, True)):
+        tb.set_viewport_size({'width': w, 'height': hh}); check(tb.evaluate('examSkin()') == want, 'touch %d by %d: exam screen %s' % (w, hh, 'on' if want else 'off'))
+    tb.evaluate("() => { S.sess.ui = 'phone'; save('cfa.sess', S.sess); }"); tb.goto(BASE.split('?')[0]); tb.wait_for_function('S.ready')
+    check(tb.is_visible('.x-shell'), 'a session left open in the phone layout reopens on the exam screen')
     check(errs == [], 'no page errors: %s' % errs)
     b.close()
 print('%d failed' % len(fails)); sys.exit(1 if fails else 0)
